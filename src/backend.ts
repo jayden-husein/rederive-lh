@@ -32,7 +32,7 @@ export async function removeLeftoverStages(directory: string): Promise<void> {
 }
 
 /** File in dataDirectory recording that the updates-moved notice was closed. Own file so settings saves can't overwrite it. */
-export const UPDATE_NOTICE_MARKER = "updates-notice-seen";
+const UPDATE_NOTICE_MARKER = "updates-notice-seen";
 
 /** True when any of Rederive's own saved data exists; data/tasks belongs to the host. */
 async function hasSavedData(dataDirectory: string): Promise<boolean> {
@@ -54,7 +54,7 @@ async function hasSavedData(dataDirectory: string): Promise<boolean> {
  * start isn't mistaken for an existing install. Marker read/write failures show no notice
  * and never block activation.
  */
-export async function decideUpdateNotice(directory: string, dataDirectory: string): Promise<boolean> {
+async function decideUpdateNotice(directory: string, dataDirectory: string): Promise<boolean> {
   if (existsSync(join(dirname(directory), ".git"))) return false;
   const marker = join(dataDirectory, UPDATE_NOTICE_MARKER);
   try {
