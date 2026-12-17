@@ -204,6 +204,8 @@ export interface OptionAnswer {
 export type QuestionKind = "quiz" | "ask" | "explain";
 export type SelectMode = "single-select" | "multi-select";
 export type QuestionMode = SelectMode | "text";
+/** Displayed letter → one-based position in the authored options array. */
+export type OptionOrder = Record<string, number>;
 /** Full question data — stored in the `lh_question` custom entry. */
 export interface QuestionData {
     id: string;
@@ -217,6 +219,7 @@ export interface QuestionData {
     context?: string;
     mode: QuestionMode;
     options: QuizOption[];
+    optionOrder?: OptionOrder;
     correctIndices?: number[];
     committedAnswer?: string;
     explanation?: string;
@@ -242,6 +245,7 @@ export interface QuestionAnswerData {
         index: number;
         label: string;
     }[];
+    optionOrder?: OptionOrder;
     dontKnow: boolean;
     answers: OptionAnswer[];
     other?: string;
@@ -327,11 +331,12 @@ export declare function toggleOption(mode: SelectMode, sel: DockSelection, idx: 
  * nothing.
  */
 export declare function toggleOther(mode: SelectMode, sel: DockSelection): DockSelection;
-export declare function normalizeOptions(options: string | Array<{
+type RawOptions = string | Array<{
     label: string;
     value?: string;
     description?: string;
-}> | undefined): QuizOption[];
+}> | undefined;
+export declare function normalizeOptions(options: RawOptions): QuizOption[];
 /** Fisher-Yates over a copy. correctAnswer is keyed by value, so display
  *  order can be shuffled safely before resolving indices. */
 /** mulberry32 seeded by a string — deterministic shuffle for hydration-safe rendering. */
@@ -343,6 +348,15 @@ export declare function seededRandom(seed: string): () => number;
  * stable across reloads while still varying it per question.
  */
 export declare function shuffleOptions(options: QuizOption[], rand?: () => number): QuizOption[];
+/** Shared by the pending dock and the open side-chat snapshot. Only
+ *  quizzes shuffle; keep the shuffle seed and grading keys unchanged. */
+export declare function questionDisplayOptions(raw: RawOptions, kind: QuestionKind, multi: boolean, toolCallId: string): {
+    options: QuizOption[];
+    optionOrder?: OptionOrder;
+};
+export declare function optionLetterAt(displayIndex: number): string | undefined;
+/** Resolve a letter from a mapping. Compact results only use the saved map. */
+export declare function displayedOptionLetter(order: OptionOrder | undefined, displayIndex: number): string | undefined;
 /** Preserve an exact option key before trying copy-syntax cleanup: a
  *  label's final period, quotes, or backticks can be CONTENT (calculus
  *  incident, 2026-10-12), not model debris. The actual option values are
@@ -383,3 +397,4 @@ export declare function buildAnswer(qd: QuestionData, req: AnswerRequest, tool?:
  *  answer. */
 export declare function dismissedAnswer(kind: QuestionKind, questionText: string): QuestionAnswerData;
 export declare function compactAnswerForModel(ad: QuestionAnswerData): Record<string, unknown>;
+export {};

@@ -109,6 +109,7 @@ export interface PluginSubmissionInterceptor {
     hasPendingInput?(target: PluginSubmissionTarget): boolean;
     intercept(input: PluginSubmission, context: PluginSubmissionContext): PluginSubmission | null | void | Promise<PluginSubmission | null | void>;
 }
+export declare const isSubmissionImageMimeType: (value: string) => boolean;
 /** Structural browser validation only. Byte sniffing/normalization belongs to server admission. */
 export declare function preparePluginSubmissionImage(value: unknown): Readonly<ImageContent>;
 /** Detached transport array; structural validation only, with server byte processing still required. */

@@ -47,6 +47,12 @@ export declare function expandCitationsForModel(text: string): string;
 /** The document form (compaction summary input, session markdown). */
 export declare function citationsToReadableText(text: string): string;
 export declare function createTextSelector(text: string, rawStart: number, rawEnd: number): TextSelector | null;
+/** All normalized quote matches, retaining context evidence for DOM projection. */
+export declare function citationTextMatches(text: string, selector: TextSelector): Generator<{
+    start: number;
+    end: number;
+    exact: boolean;
+}, void, unknown>;
 /** Normalised offsets of the quote, or null when it is gone or ambiguous. */
 export declare function findCitationText(text: string, selector: TextSelector): {
     start: number;

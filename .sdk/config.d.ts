@@ -92,6 +92,8 @@ export declare const PROMPTS_OVERRIDE_DIR: string;
  * active one by id (appearance.theme).
  */
 export declare const THEMES_DIR: string;
+/** Explicitly downloaded speech models; never packaged with the app. */
+export declare const DICTATION_MODELS_DIR: string;
 /**
  * THE AUTH/KEY STORE (auth-keys wave, 2026-09-19): BYOK provider keys in a
  * flat {VAR: value} JSON map — the SAME file the Electron app has always

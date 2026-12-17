@@ -74,6 +74,9 @@ export type LhMessage = (UserMessage | AssistantMessage | ToolResultMessage | Lh
     /** CLI-reported effective context budget, not a catalog model maximum.
      * App-only metadata: never transmitted as provider/model message content. */
     cliContextWindow?: number;
+    /** Antigravity ACP usage_update.used: actual context occupancy, separate
+     * from cumulative prompt usage. App-only metadata; not model input. */
+    cliContextUsed?: number;
     /** Host-owned occurrence annotations, never model input. */
     lhQuestions?: PluginQuestionOccurrenceMap;
     /** Exact binding for genuine plugin-question results (details stays public envelope). */
@@ -92,6 +95,11 @@ export declare function asAgentMessages(messages: readonly LhMessage[]): AgentMe
  *  means: a closed side thread leaves a dismissal pause, a Retry, a
  *  recovery, or an owed continuation exactly as it found them. */
 export declare function isSideQuestionMarker(m: LhMessage | AgentMessage | undefined): boolean;
+/** Neutral record markers that never terminate or break a trailing tool-result
+ *  batch: closed side threads, compaction dividers (which land between a posed
+ *  question and its answer, or after a turn settles — #518), and UI-only plan
+ *  blocks (which land after plan_init in a mixed plan_init + quiz batch). */
+export declare function isNeutralTailMarker(m: LhMessage | AgentMessage | undefined): boolean;
 export declare const SEND_TO_USER_TOOL = "send_to_user";
 /** Read the output tool's message without changing the native call. Also
  * accepts partial arguments while streaming; malformed/empty inputs carry
@@ -202,7 +210,9 @@ export declare function problemInputForConclude(messages: readonly LhMessage[], 
     target?: unknown;
     modelSolution?: unknown;
 } | undefined;
-export declare function activeProblemOf(messages: readonly LhMessage[]): {
+export declare function activeProblemOf(messages: readonly LhMessage[], 
+/** Spoiler protection still considers an unresolved blocked pose private. */
+includeBlocked?: boolean): {
     toolCallId: string;
     input: unknown;
     pluginProblem?: PluginProblemSnapshot;
@@ -249,6 +259,10 @@ export declare function pluginQuestionCallsOf(messages: readonly LhMessage[]): P
 /** Saved authority only; no current registry/tool-name lookup or live ack. */
 export declare function pendingPluginQuestionOf(messages: readonly LhMessage[]): PluginQuestionSnapshot | undefined;
 export declare const danglingPluginQuestionOf: typeof pendingPluginQuestionOf;
+export declare function nativePoseBlocked(message: LhMessage, tail: readonly LhMessage[]): boolean;
+/** Current learner-facing AGY poses, retaining exact historical owner IDs.
+ * Native continuation authority is checked by the host against its ref. */
+export declare function nativePoseSources(messages: readonly LhMessage[]): (LhMessage & AssistantMessage)[];
 /** The pending-question gate (findPendingToolCall's native twin): the
  *  NEWEST assistant message's FIRST answerable question-tool call with no
  *  result in the tail — never a failed generation or malformed fragment. */
@@ -257,10 +271,11 @@ export declare function danglingQuestionOf(messages: readonly LhMessage[]): {
     tool: string;
     input: unknown;
 } | null;
-/** The same authority, retaining native boundaries for the client dock.
- * Unique call ids are stable even when a live message's local id is replaced
- * by its persisted stamp. Only colliding ids need an occurrence-qualified
- * draft/reset key; this never changes stored ids or the answer wire. */
+/** Unique native call ids are stable even when a live message's local id is
+ * replaced by its persisted stamp. Only colliding ids need an occurrence-
+ * qualified draft/reset key; this never changes stored ids or the wire. */
+export declare function nativeSubmissionDraftKey(messages: readonly LhMessage[], occurrence: Pick<PluginSubmissionOccurrence, "messageId" | "contentIndex" | "toolCallId">): string;
+/** The same authority, retaining native boundaries for the client dock. */
 export declare function pendingQuestionOf(messages: readonly LhMessage[]): PendingQuestion | null;
 export interface QuestionCall extends Omit<PendingQuestion, "key"> {
     status: "streaming" | "answerable" | "malformed" | "failed";
@@ -304,4 +319,8 @@ export type NativeInputCause = "learner" | "automatic" | "neutral" | "unrecogniz
 export declare function nativeInputCause(message: AgentMessage, history: readonly AgentMessage[]): NativeInputCause;
 /** Full persisted native record, including pre-compaction causes. Never guessed foreground. */
 export declare function reconstructRequestCause(messages: readonly LhMessage[]): ReconstructedCause;
+/** A clean conclusion at the tail owes the server's handoff, not an
+ * automatic client continuation. A later learner answer still owes its
+ * reaction, and a delivered handoff or subsequent turn ends this tail. */
+export declare function probeHandoffOwed(record: readonly LhMessage[]): boolean;
 export declare function needsContinuation(record: readonly LhMessage[]): boolean;

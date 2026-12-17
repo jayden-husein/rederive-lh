@@ -82,7 +82,7 @@ export declare function resolveTheme(id: string | null | undefined, customs?: re
 /** The single place the two override homes merge onto the theme: the
  *  legacy keys (`background`, `mdRendering.boldColor/italicColor`) and
  *  `colors`. A null/absent override = the theme's color. */
-export declare function effectiveColors(theme: ThemeFile, appearance: AppearanceSettings | undefined): ThemeColors;
+export declare function effectiveColors(theme: ThemeFile, appearance: Pick<AppearanceSettings, "background" | "colors" | "mdRendering"> | undefined): ThemeColors;
 /** Shift every channel by `add`, clamped to 0–255 (always #rrggbb out). */
 export declare function shiftHex(hex: string, add: number): string;
 /** THE adapter: 12 theme colors → the CSS variables set on <html>.
