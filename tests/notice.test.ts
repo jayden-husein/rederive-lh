@@ -111,9 +111,13 @@ test("a new install gets no notice and writes the marker now, ignoring the host'
 });
 
 test("saved data is looked for before activation writes anything", async () => {
-  const { directory, dataDirectory } = existingInstall();
+  const base = temp("notice-order");
+  const directory = join(base, "dist");
+  const dataDirectory = join(base, "data");
+  mkdirSync(directory, { recursive: true });
+  mkdirSync(dataDirectory, { recursive: true });
+  // This corrupt sessions.json is the only saved data; warming the store moves it aside.
   writeFileSync(join(dataDirectory, "sessions.json"), "{not json");
-  // Warming the session store moves the corrupt file aside; the notice decision must see it first.
   const backend = await activateBackend(directory, dataDirectory);
   assert.equal(await backend.notice(), true);
 });

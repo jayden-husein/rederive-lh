@@ -59,25 +59,36 @@ test("backend registers the worker, tools, instructions and frontend operations"
     fetched.push(url);
     return new Response("{}", { status: 404 });
   }) as typeof fetch;
-  await backend.activate({
-    manifest: { id: "rederive-lh", version: "0.2.0" },
-    directory: join(data, "dist"),
-    events: { emit: () => {}, on: () => () => {} },
-    cleanup: (fn: () => void) => cleanups.push(fn),
-    signal: controller.signal,
-    dataDirectory: data,
-    registerTools: (r: any) => registrations.push(r),
-    registerQuestionType: (q: any) => (questionTypes.push(q), () => {}),
-    registerInstructions: (r: { agents: string[]; text: string }) => {
-      const entry = { ...r, active: true };
-      instructions.push(entry);
-      return () => (entry.active = false);
-    },
-    handle: (name: string, fn: (input: unknown) => unknown) => (handlers.set(name, fn), () => {}),
-    workers: { register: (d: any) => (workers.push(d), () => {}), list: () => [] },
-    inference: { catalog: async () => ({ slots: { cheap: null } }) },
-    createBackgroundTool: (_c: object, d: { name: string }) => ({ ...d, execute: async () => ({}) }),
-  });
+  // Activation must not register a timer either, even one with no cleanup.
+  const realSetInterval = globalThis.setInterval;
+  const intervals: unknown[] = [];
+  globalThis.setInterval = ((...args: unknown[]) => {
+    intervals.push(args);
+    return { unref() {} };
+  }) as unknown as typeof setInterval;
+  try {
+    await backend.activate({
+      manifest: { id: "rederive-lh", version: "0.2.0" },
+      directory: join(data, "dist"),
+      events: { emit: () => {}, on: () => () => {} },
+      cleanup: (fn: () => void) => cleanups.push(fn),
+      signal: controller.signal,
+      dataDirectory: data,
+      registerTools: (r: any) => registrations.push(r),
+      registerQuestionType: (q: any) => (questionTypes.push(q), () => {}),
+      registerInstructions: (r: { agents: string[]; text: string }) => {
+        const entry = { ...r, active: true };
+        instructions.push(entry);
+        return () => (entry.active = false);
+      },
+      handle: (name: string, fn: (input: unknown) => unknown) => (handlers.set(name, fn), () => {}),
+      workers: { register: (d: any) => (workers.push(d), () => {}), list: () => [] },
+      inference: { catalog: async () => ({ slots: { cheap: null } }) },
+      createBackgroundTool: (_c: object, d: { name: string }) => ({ ...d, execute: async () => ({}) }),
+    });
+  } finally {
+    globalThis.setInterval = realSetInterval;
+  }
 
   const active = () => instructions.filter((i) => i.active);
   assert.deepEqual(active().map((i) => i.agents), [["prober"], ["teacher"]]);
@@ -98,6 +109,7 @@ test("backend registers the worker, tools, instructions and frontend operations"
   globalThis.fetch = realFetch;
   assert.deepEqual(fetched, [], "activation makes no network call");
   assert.equal(cleanups.length, 0, "no daily timer is registered");
+  assert.deepEqual(intervals, [], "activation registers no interval timer");
   assert.deepEqual(await handlers.get("get-log")!({ chatId: "c" }), { repoName: null, path: null, text: "", archived: [] });
   assert.equal(await handlers.get("pending-start")!({ chatId: "c" }), null);
   await assert.rejects(Promise.resolve(handlers.get("clear-start")!({ chatId: "c" })), /stamp is required/);

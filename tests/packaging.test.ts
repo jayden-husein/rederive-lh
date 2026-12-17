@@ -12,17 +12,16 @@ after(() => dirs.forEach(removeDir));
 
 const ID = "rederive-lh";
 
-function manifest(version: string, minAppVersion = "0.6.1") {
-  return { apiVersion: 1, id: ID, name: "Rederive", version, minAppVersion, main: "main.js", backend: "backend.cjs", styles: "styles.css" };
+function manifest(version: string) {
+  return { apiVersion: 1, id: ID, name: "Rederive", version, minAppVersion: "0.6.1", main: "main.js", backend: "backend.cjs", styles: "styles.css" };
 }
 
-function packageZip(version: string, extra: { name: string; data: Buffer }[] = [], minAppVersion = "0.6.1"): Buffer {
+function packageZip(version: string): Buffer {
   return createZip([
-    { name: "manifest.json", data: Buffer.from(JSON.stringify(manifest(version, minAppVersion))) },
+    { name: "manifest.json", data: Buffer.from(JSON.stringify(manifest(version))) },
     { name: "backend.cjs", data: Buffer.from(`// backend ${version}`) },
     { name: "main.js", data: Buffer.from(`// main ${version}`) },
     { name: "styles.css", data: Buffer.from("") },
-    ...extra,
   ]);
 }
 

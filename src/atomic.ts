@@ -6,6 +6,8 @@ import { basename, dirname, join } from "node:path";
 
 /** Error codes Windows gives while another program briefly holds a file. */
 const RETRYABLE = new Set(["EPERM", "EACCES", "EBUSY"]);
+/** Rename attempts before giving up on a briefly held file. */
+const RENAME_RETRIES = 5;
 
 export async function writeFileAtomic(path: string, contents: string): Promise<void> {
   const dir = dirname(path);
@@ -21,18 +23,15 @@ export async function writeFileAtomic(path: string, contents: string): Promise<v
   }
 }
 
-/**
- * rename, retried with doubling waits while Windows briefly holds a file. The default 5
- * retries wait about 0.6 s in all; 10 wait about 20 s.
- */
-export async function renameWithRetry(from: string, to: string, retries = 5): Promise<void> {
+/** rename, retried with doubling waits while Windows briefly holds a file. The 5 retries wait about 0.6 s in all. */
+export async function renameWithRetry(from: string, to: string): Promise<void> {
   for (let attempt = 0; ; attempt++) {
     try {
       await rename(from, to);
       return;
     } catch (error) {
       const code = (error as NodeJS.ErrnoException).code ?? "";
-      if (!RETRYABLE.has(code) || attempt >= retries) throw error;
+      if (!RETRYABLE.has(code) || attempt >= RENAME_RETRIES) throw error;
       await new Promise((r) => setTimeout(r, 20 * 2 ** attempt));
     }
   }
