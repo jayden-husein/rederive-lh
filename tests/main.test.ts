@@ -15,12 +15,14 @@ const settle = () => new Promise((resolve) => setImmediate(resolve));
 /** Activate the frontend and open its settings page. Saves wait until the test answers them. */
 async function openSettings() {
   const saves: { sent: Settings; resolve: (s: Settings) => void; reject: (e: Error) => void }[] = [];
+  const calls: string[] = [];
   let rows: PluginSettingsRow[] = [];
   let mountSettings: (container: HTMLElement, signal: AbortSignal) => unknown = () => undefined;
   const widget = { update: () => undefined, dispose: () => undefined };
   const ctx = {
     signal: new AbortController().signal,
     call: (operation: string, input: unknown) => {
+      calls.push(operation);
       if (operation === OPERATIONS.getSettings) return Promise.resolve({ ...SAVED });
       if (operation === OPERATIONS.saveSettings) {
         return new Promise<Settings>((resolve, reject) => saves.push({ sent: input as Settings, resolve, reject }));
@@ -41,7 +43,8 @@ async function openSettings() {
   // Every other registration (cards, actions, notifications) is a no-op that returns an unregister.
   const anyCtx = new Proxy(ctx, { get: (target, key) => (key in target ? target[key as keyof typeof ctx] : () => () => undefined) });
   activate(anyCtx as unknown as PluginFrontendContext);
-  mountSettings(new FakeDocument().createElement("div") as unknown as HTMLElement, new AbortController().signal);
+  const container = new FakeDocument().createElement("div");
+  mountSettings(container as unknown as HTMLElement, new AbortController().signal);
   await settle();
   const change = (key: keyof Settings, value: unknown) => {
     const row = rows.find((r) => r.key === key) as { onChange(value: unknown): Promise<void> };
@@ -49,7 +52,7 @@ async function openSettings() {
   };
   const shown = () => Object.fromEntries(rows.map((r) => [r.key, (r as { value: unknown }).value]));
   const shownRow = (key: keyof Settings) => rows.find((r) => r.key === key);
-  return { saves, change, shown, shownRow };
+  return { saves, calls, change, shown, shownRow, container };
 }
 
 /** Activate the frontend in a chat whose "Rederive this repo" press hasn't reached the tutor yet. */
@@ -147,6 +150,25 @@ test("with a card waiting, the restart note rides on the thinking sent with the 
   const bare = await send(answer, ["answer"]);
   assert.equal(bare.out, undefined);
   assert.equal(bare.accepted.length, 0);
+});
+
+test("the settings page shows the Updates text and link, without buttons or network calls", async () => {
+  const { container, calls } = await openSettings();
+  const heading = container.findAll("h3").find((h) => h.textContent === "Updates");
+  assert.ok(heading, "an Updates heading");
+  const text = collectText(container);
+  assert.match(text, /Rederive now updates through LearnHarness\./);
+  assert.match(text, /If Rederive's settings page says "Installed manually" or "Modified locally", reinstall it once from Browse to keep getting updates\./);
+  assert.match(text, /Turn on Automatic updates on this page to get new versions by themselves\./);
+  const link = container.findAll("a").find((a) => a.textContent === "Show me how");
+  assert.ok(link, "the Show me how link");
+  const attributes = link as unknown as { href: string; target: string; rel: string };
+  assert.equal(attributes.href, "https://github.com/jayden-husein/rederive-lh#updating");
+  assert.equal(attributes.target, "_blank");
+  assert.equal(attributes.rel, "noopener noreferrer");
+  assert.equal(container.findAll("button").length, 0);
+  // Only the settings load (the notice question is expected to fail in this fake); no update calls.
+  assert.deepEqual(calls.filter((c) => c !== OPERATIONS.getSettings && c !== OPERATIONS.getUpdateNotice), []);
 });
 
 test("the default repo field refuses a token as it is typed, and accepts the URL without it", async () => {

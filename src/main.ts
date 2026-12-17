@@ -31,6 +31,7 @@ const PLACEHOLDER_SETTINGS: Settings = { defaultMode: "auto", defaultRepo: "" };
 const UPDATING_URL = "https://github.com/jayden-husein/rederive-lh#updating";
 const UPDATE_NOTICE_LEAD = `Rederive now updates through LearnHarness. If Rederive's settings page says "Installed manually" or "Modified locally", reinstall it once from Browse to keep getting updates.`;
 const UPDATE_NOTICE_TEXT = `${UPDATE_NOTICE_LEAD} Don't delete the rederive-lh/data folder: it holds your maps and logs.`;
+const UPDATE_SETTINGS_TEXT = `${UPDATE_NOTICE_LEAD} Turn on Automatic updates on this page to get new versions by themselves.`;
 
 function showMeHowLink(doc: Document): HTMLAnchorElement {
   const link = doc.createElement("a");
@@ -76,7 +77,25 @@ function registerCards(ctx: PluginFrontendContext): void {
   }
 }
 
-/** Settings page: the settings rows. */
+/** Fixed Updates text under the settings rows: no buttons, no network calls. */
+function mountUpdatesSection(container: HTMLElement): void {
+  const doc = container.ownerDocument;
+  const section = doc.createElement("section");
+  section.style.cssText = "margin-top:20px;padding-top:16px;border-top:1px solid var(--border)";
+  const heading = doc.createElement("h3");
+  heading.textContent = "Updates";
+  heading.style.cssText = "font-size:1rem;font-weight:600;margin:0";
+  const text = doc.createElement("p");
+  text.textContent = UPDATE_SETTINGS_TEXT;
+  text.style.cssText = "margin:4px 0 8px;color:var(--muted-foreground);font-size:0.875rem";
+  const linkRow = doc.createElement("p");
+  linkRow.style.cssText = "margin:0";
+  linkRow.append(showMeHowLink(doc));
+  section.append(heading, text, linkRow);
+  container.append(section);
+}
+
+/** Settings page: the settings rows, then the Updates text. */
 function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: Settings }): void {
   // One handle per open settings page (each window mounts its own).
   const handles = new Set<PluginWidgetHandle<PluginSettingsSchema>>();
@@ -146,6 +165,7 @@ function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: S
 
     const handle = ctx.ui.mountSettingsRows(rowsSlot, { rows: rows(settings.current, loaded) }, { signal });
     handles.add(handle);
+    mountUpdatesSection(container);
     void load();
     return () => {
       handles.delete(handle);
