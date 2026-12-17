@@ -51,9 +51,8 @@ test("backend registers the worker, tools, instructions and frontend operations"
   const questionTypes: { id: string; teach?: { toolName: string }; probe?: unknown; gradeAnswer?: unknown }[] = [];
   const controller = new AbortController();
   const data = tempDir("build-backend");
-  const emitted: [string, any][] = [];
   const cleanups: (() => void)[] = [];
-  // The startup update check must not reach GitHub from a test.
+  // Activation must not reach GitHub for an update check.
   const realFetch = globalThis.fetch;
   const fetched: string[] = [];
   globalThis.fetch = (async (url: string) => {
@@ -63,7 +62,7 @@ test("backend registers the worker, tools, instructions and frontend operations"
   await backend.activate({
     manifest: { id: "rederive-lh", version: "0.2.0" },
     directory: join(data, "dist"),
-    events: { emit: (topic: string, value: unknown) => emitted.push([topic, value]), on: () => () => {} },
+    events: { emit: () => {}, on: () => () => {} },
     cleanup: (fn: () => void) => cleanups.push(fn),
     signal: controller.signal,
     dataDirectory: data,
@@ -85,33 +84,25 @@ test("backend registers the worker, tools, instructions and frontend operations"
   assert.match(active()[0]!.text, /Pick the mode from the learner's words/);
   assert.deepEqual([...handlers.keys()].sort(), [
     "cancel-start",
-    "check-update",
     "clear-start",
     "get-log",
     "get-settings",
-    "get-update",
-    "install-update",
     "pending-start",
     "save-settings",
     "start-rederive",
   ]);
 
-  // Update checks are on by default, so activation checks once; the result is pushed to windows.
   await new Promise((r) => setTimeout(r, 10));
   globalThis.fetch = realFetch;
-  assert.deepEqual(fetched, ["https://api.github.com/repos/jayden-husein/rederive-lh/releases/latest"]);
-  const update = (await handlers.get("get-update")!(undefined)) as { current: string; error: string | null };
-  assert.equal(update.current, "0.2.0");
-  assert.equal(update.error, "No release is published yet.");
-  assert.deepEqual(emitted.at(-1), ["update-state", update]);
-  assert.equal(cleanups.length, 1, "the daily timer is cleared on deactivation");
+  assert.deepEqual(fetched, [], "activation makes no network call");
+  assert.equal(cleanups.length, 0, "no daily timer is registered");
   assert.deepEqual(await handlers.get("get-log")!({ chatId: "c" }), { repoName: null, path: null, text: "", archived: [] });
   assert.equal(await handlers.get("pending-start")!({ chatId: "c" }), null);
   await assert.rejects(Promise.resolve(handlers.get("clear-start")!({ chatId: "c" })), /stamp is required/);
 
   // Saving settings swaps the instructions for ones that follow the new default mode.
-  assert.deepEqual(await handlers.get("get-settings")!(undefined), { defaultMode: "auto", defaultRepo: "", checkUpdates: true });
-  await handlers.get("save-settings")!({ defaultMode: "never", defaultRepo: "", checkUpdates: true });
+  assert.deepEqual(await handlers.get("get-settings")!(undefined), { defaultMode: "auto", defaultRepo: "" });
+  await handlers.get("save-settings")!({ defaultMode: "never", defaultRepo: "" });
   assert.equal(active().length, 2);
   assert.match(active()[0]!.text, /set this plugin to manual/);
   await assert.rejects(Promise.resolve(handlers.get("save-settings")!({ defaultMode: "sometimes" })), /defaultMode must be one of/);
@@ -186,9 +177,7 @@ test("frontend registers the tool cards, settings page and the top-bar actions",
     registerSettings: (mount: any) => ((settingsMount = mount), () => {}),
     registerSubmissionInterceptor: (i: { id: string }) => (interceptors.push(i), () => {}),
     call: async (name: string) =>
-      name === "get-update"
-        ? { current: "0.2.0", install: "release", checking: false, installing: false, available: null, installed: null, checkedAt: null, error: null }
-        : { defaultMode: "auto", defaultRepo: "", checkUpdates: true },
+      name === "get-update-notice" ? false : { defaultMode: "auto", defaultRepo: "" },
     onResync: () => () => {},
     onNotification: () => () => {},
     ui: {
@@ -196,12 +185,13 @@ test("frontend registers the tool cards, settings page and the top-bar actions",
         (settingsRows = props.rows), { update: (p: { rows: { key: string }[] }) => (settingsRows = p.rows), dispose: () => {} }
       ),
       mountButton: (_c: unknown, props: { label: string }) => (buttons.push(props.label), { update: () => {}, dispose: () => {} }),
+      openDialog: () => ({ update: () => {}, dispose: () => {} }),
     },
   });
   assert.equal(typeof settingsMount, "function");
   settingsMount!(fakeElement(), new AbortController().signal);
-  assert.deepEqual(settingsRows.map((r) => r.key), ["defaultMode", "defaultRepo", "checkUpdates"]);
-  assert.deepEqual(buttons, ["Update", "Check now"]);
+  assert.deepEqual(settingsRows.map((r) => r.key), ["defaultMode", "defaultRepo"]);
+  assert.deepEqual(buttons, []);
   assert.deepEqual(interceptors.map((i) => i.id), ["rederive-restart-note"]);
   assert.deepEqual(questionRenderers.map((r) => [r.id, r.supportedContractVersions]), [["rederive-design", [1, 2]], ["rederive-pick", [1, 2]]]);
   for (const r of questionRenderers) assert.equal(typeof r.mountAnswered, "function");
@@ -215,11 +205,9 @@ test("frontend registers the tool cards, settings page and the top-bar actions",
     "rederive_status",
   ]);
   assert.deepEqual(actions.map((a) => [a.id, a.shortcut?.defaultBinding]), [
-    ["rederive-update", undefined],
     ["rederive-repo", "mod+shift+r"],
     ["rederive-log", undefined],
   ]);
-  // No update is waiting, so the sidebar button is not placed.
   assert.deepEqual(placements.map((p) => [p.actionId, p.location, p.sessions]), [
     ["rederive-repo", "top-bar", ["teaching"]],
     ["rederive-log", "top-bar", ["teaching"]],

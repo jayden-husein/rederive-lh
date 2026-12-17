@@ -7,7 +7,7 @@ import { OPERATIONS } from "../src/names.ts";
 import type { Settings } from "../src/settings.ts";
 import { FakeDocument } from "./fake-dom.ts";
 
-const SAVED: Settings = { defaultMode: "auto", defaultRepo: "", checkUpdates: true };
+const SAVED: Settings = { defaultMode: "auto", defaultRepo: "" };
 
 /** Let every promise that is ready run. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
@@ -115,12 +115,12 @@ test("a second settings change made before the first returns builds on it", asyn
   const { saves, change, shown } = await openSettings();
   assert.deepEqual(shown(), SAVED);
   const first = change("defaultMode", "ask");
-  const second = change("checkUpdates", false);
-  assert.deepEqual(saves[1]!.sent, { defaultMode: "ask", defaultRepo: "", checkUpdates: false });
+  const second = change("defaultRepo", "C:\\code\\tse");
+  assert.deepEqual(saves[1]!.sent, { defaultMode: "ask", defaultRepo: "C:\\code\\tse" });
   saves[0]!.resolve(saves[0]!.sent);
   saves[1]!.resolve(saves[1]!.sent);
   await Promise.all([first, second]);
-  assert.deepEqual(shown(), { defaultMode: "ask", defaultRepo: "", checkUpdates: false });
+  assert.deepEqual(shown(), { defaultMode: "ask", defaultRepo: "C:\\code\\tse" });
 });
 
 test("a refused save takes back only its own change", async () => {
@@ -129,8 +129,8 @@ test("a refused save takes back only its own change", async () => {
   const repo = change("defaultRepo", "https://me:token@example.com/x");
   saves[1]!.reject(new Error("The default repo's URL holds a password or token."));
   await assert.rejects(repo, /password or token/);
-  assert.deepEqual(shown(), { defaultMode: "always", defaultRepo: "", checkUpdates: true });
+  assert.deepEqual(shown(), { defaultMode: "always", defaultRepo: "" });
   saves[0]!.resolve(saves[0]!.sent);
   await mode;
-  assert.deepEqual(shown(), { defaultMode: "always", defaultRepo: "", checkUpdates: true });
+  assert.deepEqual(shown(), { defaultMode: "always", defaultRepo: "" });
 });

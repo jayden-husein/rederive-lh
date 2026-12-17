@@ -5,7 +5,7 @@ import { mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 
 /** Error codes Windows gives while another program briefly holds a file. */
-export const RETRYABLE = new Set(["EPERM", "EACCES", "EBUSY"]);
+const RETRYABLE = new Set(["EPERM", "EACCES", "EBUSY"]);
 
 export async function writeFileAtomic(path: string, contents: string): Promise<void> {
   const dir = dirname(path);

@@ -11,7 +11,6 @@ import type {
 import { cardText, RENDERED_TOOLS } from "./cards.ts";
 import { registerDesignCards } from "./design-view.ts";
 import { sourceFromDraft } from "./draft.ts";
-import { registerUpdates, type UpdatesUi } from "./update-view.ts";
 import {
   DEFAULT_REPO_HAS_TOKEN,
   LOG_ACTION_NAME,
@@ -27,7 +26,7 @@ import {
 import type { DefaultMode, Settings } from "./settings.ts";
 
 /** Shown until the backend answers; the backend owns the real defaults. */
-const PLACEHOLDER_SETTINGS: Settings = { defaultMode: "auto", defaultRepo: "", checkUpdates: true };
+const PLACEHOLDER_SETTINGS: Settings = { defaultMode: "auto", defaultRepo: "" };
 
 const tooLong = (value: string) => (value.length > MAX_SOURCE_CHARS ? "Too long." : undefined);
 
@@ -63,8 +62,8 @@ function registerCards(ctx: PluginFrontendContext): void {
   }
 }
 
-/** Settings page: the settings rows, then the Updates panel. */
-function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: Settings }, updates: UpdatesUi): void {
+/** Settings page: the settings rows. */
+function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: Settings }): void {
   // One handle per open settings page (each window mounts its own).
   const handles = new Set<PluginWidgetHandle<PluginSettingsSchema>>();
   let loaded = false;
@@ -112,15 +111,6 @@ function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: S
       validate: (value) => tooLong(value) ?? (withoutCredentials(value.trim()) !== value.trim() ? DEFAULT_REPO_HAS_TOKEN : undefined),
       onChange: (value) => save({ defaultRepo: value }),
     },
-    {
-      type: "toggle",
-      key: "checkUpdates",
-      label: "Check for updates automatically",
-      description: "Asks GitHub for a newer release when LearnHarness starts and once a day. Updates install only when you click Update.",
-      value: s.checkUpdates,
-      disabled: !loaded,
-      onChange: (value) => save({ checkUpdates: value }),
-    },
   ];
 
   const load = () =>
@@ -138,12 +128,10 @@ function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: S
   ctx.registerSettings((container, signal) => {
     const doc = container.ownerDocument;
     const rowsSlot = doc.createElement("div");
-    const updatesSlot = doc.createElement("div");
-    container.append(rowsSlot, updatesSlot);
+    container.append(rowsSlot);
 
     const handle = ctx.ui.mountSettingsRows(rowsSlot, { rows: rows(settings.current, loaded) }, { signal });
     handles.add(handle);
-    updates.mountSection(updatesSlot, signal);
     void load();
     return () => {
       handles.delete(handle);
@@ -383,7 +371,7 @@ export function activate(ctx: PluginFrontendContext): void {
   const settings = { current: { ...PLACEHOLDER_SETTINGS } };
   registerCards(ctx);
   registerDesignCards(ctx);
-  registerSettingsPage(ctx, settings, registerUpdates(ctx));
+  registerSettingsPage(ctx, settings);
   registerStartAction(ctx, settings);
   registerLogAction(ctx);
   registerRestartNote(ctx);

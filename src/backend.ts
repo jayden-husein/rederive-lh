@@ -1,16 +1,33 @@
 // Backend entry: activated once per LearnHarness server while the plugin is enabled.
+import { readdir, rm } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import type { PluginBackendContext } from "learnharness-plugin-api";
 import { proberInstructions, teacherInstructions } from "./instructions.ts";
 import { MapStore } from "./map-store.ts";
-import { MAX_SOURCE_CHARS, OPERATIONS, UPDATE_TOPIC, type LogView, type PendingStart, type StartRederiveResult } from "./names.ts";
+import { MAX_SOURCE_CHARS, OPERATIONS, type LogView, type PendingStart, type StartRederiveResult } from "./names.ts";
 import { createDesignQuestionType, createPickQuestionType } from "./grading.ts";
 import { SessionStore } from "./sessions.ts";
 import { SettingsStore, type Settings } from "./settings.ts";
 import { createTools, openRepoForChat, type ToolDeps } from "./tools.ts";
-import { removeLeftoverStages, Updater } from "./updates.ts";
 import { createBuildMapWorker } from "./worker.ts";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** Staging folders the old self-updater could leave beside dist/. */
+const STAGE_PREFIX = ".update-";
+
+/**
+ * Remove staging folders a crashed or failed old update left beside dist/. Safe at
+ * startup: the plugin is running from dist/, so none of them holds the only copy.
+ */
+export async function removeLeftoverStages(directory: string): Promise<void> {
+  if (basename(directory) !== "dist") return;
+  const parent = dirname(directory);
+  const entries = await readdir(parent, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (entry.isDirectory() && entry.name.startsWith(STAGE_PREFIX)) {
+      await rm(join(parent, entry.name), { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+}
 
 export interface StartRederiveInput {
   chatId: string;
@@ -85,37 +102,14 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
   ctx.registerQuestionType(createDesignQuestionType(graderDeps));
   ctx.registerQuestionType(createPickQuestionType(graderDeps));
 
-  // Updates: check at startup and once a day while the setting is on; install only on a click.
+  // A staging folder left by the old updater that installed this version.
   void removeLeftoverStages(ctx.directory);
-  const updater = new Updater({
-    manifest: ctx.manifest,
-    directory: ctx.directory,
-    // Global fetch; a parameter so tests can fake GitHub.
-    fetch: (url, init) => fetch(url, init),
-    signal: ctx.signal,
-    onChange: (state) => ctx.events.emit(UPDATE_TOPIC, state),
-  });
-  let checkUpdates = settings.checkUpdates;
-  const autoCheck = () => {
-    if (checkUpdates && !ctx.signal.aborted) void updater.check();
-  };
-  autoCheck();
-  const timer = setInterval(autoCheck, DAY_MS);
-  timer.unref();
-  ctx.cleanup(() => clearInterval(timer));
-  ctx.handle(OPERATIONS.getUpdate, () => updater.state());
-  ctx.handle(OPERATIONS.checkUpdate, () => updater.check());
-  ctx.handle(OPERATIONS.installUpdate, () => updater.install());
 
   ctx.handle(OPERATIONS.getSettings, () => settingsStore.get());
   ctx.handle(OPERATIONS.saveSettings, async (input) => {
     const saved = await settingsStore.save(input);
     if (ctx.signal.aborted) return saved;
     applyInstructions(saved);
-    // Turning checks on checks right away when nothing has been checked this run.
-    const turnedOn = saved.checkUpdates && !checkUpdates;
-    checkUpdates = saved.checkUpdates;
-    if (turnedOn && updater.state().checkedAt === null) autoCheck();
     return saved;
   });
 
