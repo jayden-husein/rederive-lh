@@ -85,8 +85,10 @@ test("backend registers the worker, tools, instructions and frontend operations"
   assert.deepEqual([...handlers.keys()].sort(), [
     "cancel-start",
     "clear-start",
+    "dismiss-update-notice",
     "get-log",
     "get-settings",
+    "get-update-notice",
     "pending-start",
     "save-settings",
     "start-rederive",

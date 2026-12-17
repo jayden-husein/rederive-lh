@@ -1,7 +1,9 @@
 // Backend entry: activated once per LearnHarness server while the plugin is enabled.
-import { readdir, rm } from "node:fs/promises";
+import { existsSync } from "node:fs";
+import { readdir, rm, stat } from "node:fs/promises";
 import { basename, dirname, join } from "node:path";
 import type { PluginBackendContext } from "learnharness-plugin-api";
+import { writeFileAtomic } from "./atomic.ts";
 import { proberInstructions, teacherInstructions } from "./instructions.ts";
 import { MapStore } from "./map-store.ts";
 import { MAX_SOURCE_CHARS, OPERATIONS, type LogView, type PendingStart, type StartRederiveResult } from "./names.ts";
@@ -29,6 +31,49 @@ export async function removeLeftoverStages(directory: string): Promise<void> {
   }
 }
 
+/** File in dataDirectory recording that the updates-moved notice was closed. Own file so settings saves can't overwrite it. */
+export const UPDATE_NOTICE_MARKER = "updates-notice-seen";
+
+/** True when any of Rederive's own saved data exists; data/tasks belongs to the host. */
+async function hasSavedData(dataDirectory: string): Promise<boolean> {
+  for (const name of ["settings.json", "sessions.json", "repos"]) {
+    try {
+      await stat(join(dataDirectory, name));
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Decide once before activation writes anything whether to show the one-time updates notice.
+ * A source checkout and a folder with the seen marker never show it; a folder with no saved
+ * Rederive data is a new install, gets no notice, and records the marker now so its second
+ * start isn't mistaken for an existing install. Marker read/write failures show no notice
+ * and never block activation.
+ */
+export async function decideUpdateNotice(directory: string, dataDirectory: string): Promise<boolean> {
+  if (existsSync(join(dirname(directory), ".git"))) return false;
+  const marker = join(dataDirectory, UPDATE_NOTICE_MARKER);
+  try {
+    await stat(marker);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+  }
+  if (!(await hasSavedData(dataDirectory))) {
+    try {
+      await writeFileAtomic(marker, "");
+    } catch {
+      // A failed marker write must not block activation; a new user sees no notice anyway.
+    }
+    return false;
+  }
+  return true;
+}
+
 export interface StartRederiveInput {
   chatId: string;
   source: string;
@@ -53,6 +98,8 @@ function parseChatId(value: unknown): string {
 }
 
 export async function activate(ctx: PluginBackendContext): Promise<void> {
+  // Decide the one-time notice before activation writes anything (including warming stores).
+  const showUpdateNotice = await decideUpdateNotice(ctx.directory, ctx.dataDirectory);
   // Read files first, so a failed read leaves nothing half-registered.
   const store = new SessionStore(ctx.dataDirectory);
   const settingsStore = new SettingsStore(ctx.dataDirectory);
@@ -104,6 +151,20 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
 
   // A staging folder left by the old updater that installed this version.
   void removeLeftoverStages(ctx.directory);
+
+  // One-time notice: the frontend asks on activation and reports when the dialog closes.
+  let noticePending = showUpdateNotice;
+  ctx.handle(OPERATIONS.getUpdateNotice, () => noticePending);
+  ctx.handle(OPERATIONS.dismissUpdateNotice, async () => {
+    if (!noticePending) return null;
+    noticePending = false;
+    try {
+      await writeFileAtomic(join(ctx.dataDirectory, UPDATE_NOTICE_MARKER), "");
+    } catch {
+      // A failed marker write must not fail closing; worst case the notice returns next start.
+    }
+    return null;
+  });
 
   ctx.handle(OPERATIONS.getSettings, () => settingsStore.get());
   ctx.handle(OPERATIONS.saveSettings, async (input) => {

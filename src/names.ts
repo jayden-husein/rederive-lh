@@ -54,6 +54,8 @@ export const OPERATIONS = {
   getLog: "get-log",
   pendingStart: "pending-start",
   clearStart: "clear-start",
+  getUpdateNotice: "get-update-notice",
+  dismissUpdateNotice: "dismiss-update-notice",
 } as const;
 
 /** A button press whose restart note has not reached the agent yet. */

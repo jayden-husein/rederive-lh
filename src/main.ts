@@ -28,6 +28,20 @@ import type { DefaultMode, Settings } from "./settings.ts";
 /** Shown until the backend answers; the backend owns the real defaults. */
 const PLACEHOLDER_SETTINGS: Settings = { defaultMode: "auto", defaultRepo: "" };
 
+const UPDATING_URL = "https://github.com/jayden-husein/rederive-lh#updating";
+const UPDATE_NOTICE_LEAD = `Rederive now updates through LearnHarness. If Rederive's settings page says "Installed manually" or "Modified locally", reinstall it once from Browse to keep getting updates.`;
+const UPDATE_NOTICE_TEXT = `${UPDATE_NOTICE_LEAD} Don't delete the rederive-lh/data folder: it holds your maps and logs.`;
+
+function showMeHowLink(doc: Document): HTMLAnchorElement {
+  const link = doc.createElement("a");
+  link.textContent = "Show me how";
+  link.href = UPDATING_URL;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.style.cssText = "font-size:0.875rem;text-decoration:underline";
+  return link;
+}
+
 const tooLong = (value: string) => (value.length > MAX_SOURCE_CHARS ? "Too long." : undefined);
 
 const MODE_OPTIONS: { value: DefaultMode; label: string }[] = [
@@ -140,6 +154,49 @@ function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: S
   });
   void load();
   ctx.onResync(() => void load());
+}
+
+/** One-time dialog: how to move to updates through LearnHarness. Closing it any way records it seen. */
+function openUpdateNoticeDialog(ctx: PluginFrontendContext): void {
+  let reported = false;
+  const report = () => {
+    if (reported) return;
+    reported = true;
+    void ctx.call(OPERATIONS.dismissUpdateNotice).catch(() => undefined);
+  };
+  const dialog = ctx.ui.openDialog(
+    {
+      title: "Rederive updates have moved",
+      onClose: report,
+      content: (container, signal) => {
+        const doc = container.ownerDocument;
+        const heading = doc.createElement("h2");
+        heading.textContent = "Rederive updates have moved";
+        const text = doc.createElement("p");
+        text.textContent = UPDATE_NOTICE_TEXT;
+        const linkRow = doc.createElement("p");
+        linkRow.append(showMeHowLink(doc));
+        const buttons = doc.createElement("div");
+        buttons.style.cssText = "display:flex;gap:8px;justify-content:flex-end;margin-top:12px";
+        const gotItSlot = doc.createElement("div");
+        buttons.append(gotItSlot);
+        container.append(heading, text, linkRow, buttons);
+        ctx.ui.mountButton(
+          gotItSlot,
+          {
+            label: "Got it",
+            onClick: () => {
+              report();
+              dialog.dispose();
+            },
+          },
+          { signal },
+        );
+        return () => container.replaceChildren();
+      },
+    },
+    { signal: ctx.signal },
+  );
 }
 
 /** Dialog: confirm the repo, then switch this chat to rederive mode. */
@@ -375,4 +432,11 @@ export function activate(ctx: PluginFrontendContext): void {
   registerStartAction(ctx, settings);
   registerLogAction(ctx);
   registerRestartNote(ctx);
+  // One-time notice, decided in the backend at activation.
+  void ctx
+    .call<boolean>(OPERATIONS.getUpdateNotice)
+    .then((show) => {
+      if (show && !ctx.signal.aborted) openUpdateNoticeDialog(ctx);
+    })
+    .catch(() => undefined);
 }
