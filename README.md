@@ -22,6 +22,7 @@ Claude Code skill by Eric Zou, into LearnHarness.
 - [Usage](#usage)
 - [Settings](#settings)
 - [Safety](#safety)
+- [Help](#help)
 - [Development](#development)
 - [Credits and license](#credits-and-license)
 
@@ -192,6 +193,10 @@ Under **Settings → Community plugins → Rederive**.
   clone's own settings on your disk, which the map builder can't read.
 - **One exception, on your click:** an update replaces the plugin's own `dist`
   folder.
+
+## Help
+
+Something not working? Message me on Discord: **nightknight5722**.
 
 ## Development
 
