@@ -36,22 +36,26 @@ built `dist\` files, which users extract into `<plugins directory>\rederive-lh\d
 5. **Verify.** `releases/latest` resolves to the new tag, and the downloaded zip
    has the same SHA-256 as `release\`'s.
 
-**Installed copies update from this.** The plugin's updater (`src\updates.ts`)
-reads `releases/latest` and offers its tag when it is a higher `x.y.z` than the
-running version. So the release must:
+**Catalog updates.** Rederive is listed in LearnHarness's community plugin catalog
+(`https://learnharness.ai/community-plugins.json`), pinned to the release zip's
+SHA-256. Since LearnHarness 0.9.0 users update with **Update now** or the opt-in
+**Automatic updates**, but only while `dist\` is exactly what the catalog
+installed. Otherwise the settings page says "Modified locally", or "Installed
+manually" with no catalog record; those users reinstall once from Browse, as the
+README's Updating section explains. Browse offers Install only when the plugin's
+folder doesn't exist, or when it has a catalog record and no `dist\`. A plugin
+can't ask how it was installed.
 
-- not be a draft or a prerelease (`releases/latest` skips both), with a tag of
-  the form `vX.Y.Z` matching the manifest's version;
-- carry the asset under exactly `rederive-lh-<version>.zip`, holding flat files
-  whose `manifest.json` has that version (`npm run package` makes this);
-- have GitHub's `sha256:` digest on the asset (GitHub adds it on upload). The
-  updater refuses a zip without one or whose bytes don't match.
+To list a new version, the hourly catalog check (when the maintainers have it
+enabled) needs the highest newer stable release of the already reviewed plugin:
+the same repo, owner and plugin ID, a tag `vX.Y.Z` matching the manifest, and
+exactly one uploaded zip. Listing is not guaranteed and has no deadline. Never
+replace or delete a listed release's tag or zip: that stops automatic listing.
 
-Plugins can't read the app's version, so the updater refuses a release whose
-`minAppVersion` is higher than the running version's and tells the user to update
-LearnHarness and install by hand. Raise `minAppVersion` only when a release
-truly needs it, and say so in the notes.
-
-The updater lives in the plugin, so a release whose backend fails to activate
-also breaks updating: those users must replace `dist\` by hand. That is what
-step 2's CI run guards.
+Copies on 0.3.0 to 0.3.2 have the old self-updater (0.3.3 removes it), which reads
+`releases/latest`, so keep the `vX.Y.Z` tag and the
+`rederive-lh-<version>.zip` asset name for them. Those updaters also refuse a
+release whose `minAppVersion` is higher than the running copy's (0.3.3 keeps
+`minAppVersion` at 0.6.1 for this reason). A release whose backend fails to
+activate also breaks the old updater: those users must replace `dist\` by hand.
+That is what step 2's CI run guards.

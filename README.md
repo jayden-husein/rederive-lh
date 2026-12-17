@@ -69,8 +69,6 @@ Claude Code skill by Eric Zou, into LearnHarness.
   button shows it and where it is saved.
 - **Your knowledge graph grows.** Derived decisions end up in the tutor's prose,
   which LearnHarness extracts like any other lesson.
-- **Updates from inside the app.** One click, checked against the release's
-  SHA-256.
 
 ## Modes
 
@@ -90,12 +88,23 @@ explain why it's designed this way? Saying "switch modes", "rederive this" or
 
 **You need:** LearnHarness 0.6.1 or later, and `git` on `PATH`. Use Git 2.45 or
 later: older versions lack one of the protections under [Safety](#safety).
+Installing from Browse needs LearnHarness 0.8.0 or later.
 
 | System | Getting git |
 |---|---|
 | Windows | [Git for Windows](https://git-scm.com/download/win) |
 | macOS | `xcode-select --install` |
 | Linux | Your package manager |
+
+### Install from Browse
+
+1. In LearnHarness, open **Settings → Community plugins → Browse**, find
+   **Rederive**, and click **Install**.
+2. Enable Rederive.
+3. Set a cheap model slot in LearnHarness. The map builder and the free-text
+   grader use it.
+
+### Install from the zip
 
 1. Download `rederive-lh-<version>.zip` from the
    [latest release](../../releases/latest).
@@ -112,17 +121,32 @@ nobody has tried the plugin in LearnHarness there yet: issues welcome.
 
 ### Updating
 
-Nothing to download. Rederive checks for a new release when LearnHarness starts
-and once a day. When one is out, an **Update Rederive** button appears in the
-sidebar: click it, click **Update**, and restart LearnHarness.
+LearnHarness updates Rederive through its community plugin catalog. Turn on
+**Automatic updates** on Rederive's LearnHarness settings page to get new
+versions by themselves, or click **Update now** there. Your maps, logs and
+settings in `rederive-lh/data` are kept.
 
-- Nothing installs without that click.
-- The download is checked against the release's SHA-256 before anything is
-  replaced.
-- Your maps, logs and settings in `rederive-lh/data` are kept.
+If Rederive's settings page says **"Installed manually"** or **"Modified
+locally"**, reinstall it once from Browse to keep getting updates. These steps
+need LearnHarness 0.9.0 or later.
 
-On 0.2.0 or earlier, install the [latest release](../../releases/latest) by hand
-once: replace the files in `rederive-lh/dist` with the zip's and restart.
+#### "Installed manually"
+
+Browse offers no Install button while the `rederive-lh` folder exists, even
+with only `data` in it.
+
+1. Close LearnHarness. Move the whole `rederive-lh` folder out of `plugins`.
+2. Open LearnHarness and install Rederive from Browse. Don't enable it yet.
+3. Close LearnHarness. Copy the old `data` folder into the new `rederive-lh`
+   folder.
+4. Open LearnHarness, enable Rederive, and turn on **Automatic updates** on its
+   settings page.
+
+#### "Modified locally"
+
+1. Close LearnHarness. Delete only `rederive-lh/dist`. Keep `data`.
+2. Open LearnHarness, install Rederive from Browse, enable it, and turn on
+   **Automatic updates**.
 
 <details>
 <summary><b>Build from source</b></summary>
@@ -143,9 +167,6 @@ Needs Node 22.18 or later and npm as well.
 
 3. Refresh and Enable as above. After changing the code, rebuild and restart
    LearnHarness; there is no hot reload.
-
-A copy built this way is told about new releases but never overwritten: update it
-with `git pull` and a build.
 
 </details>
 
@@ -178,7 +199,6 @@ Under **Settings → Community plugins → Rederive**.
 |---|---|
 | **Default mode** | *Auto* picks from your goal (the default). *Ask* always asks the work-in-or-explain question. *Always* starts every codebase chat in rederive mode. *Never* waits until you ask for it. |
 | **Default repo** | Suggested when you don't name one, and opened only after you confirm. A URL with a password or token in it is refused. |
-| **Check for updates automatically** | On by default. Asks GitHub's public releases API for the latest version and sends nothing about you. Off means checks happen only when you click **Check now**. |
 
 ## Safety
 
@@ -191,8 +211,6 @@ Under **Settings → Community plugins → Rederive**.
 - **Tokens stay out of the chat.** A token in a clone URL is not saved in the
   plugin's state, shown in the chat or sent to the model. Git keeps it in the
   clone's own settings on your disk, which the map builder can't read.
-- **One exception, on your click:** an update replaces the plugin's own `dist`
-  folder.
 
 ## Help
 
