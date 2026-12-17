@@ -48,11 +48,9 @@ async function hasSavedData(dataDirectory: string): Promise<boolean> {
 }
 
 /**
- * Decide once before activation writes anything whether to show the one-time updates notice.
- * A source checkout and a folder with the seen marker never show it; a folder with no saved
- * Rederive data is a new install, gets no notice, and records the marker now so its second
- * start isn't mistaken for an existing install. Marker read/write failures show no notice
- * and never block activation.
+ * Must run before activation writes anything: warming a corrupt session store moves its file
+ * aside. A new install records the marker now so its second start isn't mistaken for an
+ * existing install; marker read/write failures show no notice so they never block activation.
  */
 async function decideUpdateNotice(directory: string, dataDirectory: string): Promise<boolean> {
   if (existsSync(join(dirname(directory), ".git"))) return false;
@@ -98,7 +96,6 @@ function parseChatId(value: unknown): string {
 }
 
 export async function activate(ctx: PluginBackendContext): Promise<void> {
-  // Decide the one-time notice before activation writes anything (including warming stores).
   const showUpdateNotice = await decideUpdateNotice(ctx.directory, ctx.dataDirectory);
   // Read files first, so a failed read leaves nothing half-registered.
   const store = new SessionStore(ctx.dataDirectory);

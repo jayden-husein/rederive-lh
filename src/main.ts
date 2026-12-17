@@ -178,10 +178,7 @@ function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: S
 
 /** One-time dialog: how to move to updates through LearnHarness. Closing it any way records it seen. */
 function openUpdateNoticeDialog(ctx: PluginFrontendContext): void {
-  let reported = false;
   const report = () => {
-    if (reported) return;
-    reported = true;
     void ctx.call(OPERATIONS.dismissUpdateNotice).catch(() => undefined);
   };
   const dialog = ctx.ui.openDialog(

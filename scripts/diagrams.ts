@@ -6,7 +6,7 @@ import { type Chat, stringsIn } from "./transcripts.ts";
 
 /** LearnHarness 0.9.2 ships pele 1.13.0; the page loads that pinned version from jsDelivr. */
 export const PELE_CDN_VERSION = "1.13.0";
-export const PELE_CDN_URL = `https://cdn.jsdelivr.net/npm/pele@${PELE_CDN_VERSION}/dist/pele.js`;
+const PELE_CDN_URL = `https://cdn.jsdelivr.net/npm/pele@${PELE_CDN_VERSION}/dist/pele.js`;
 
 export interface Diagram {
   source: string;
