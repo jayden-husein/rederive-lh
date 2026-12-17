@@ -11,7 +11,6 @@ import type {
 import { cardText, RENDERED_TOOLS } from "./cards.ts";
 import { registerDesignCards } from "./design-view.ts";
 import { sourceFromDraft } from "./draft.ts";
-import { registerUpdates, type UpdatesUi } from "./update-view.ts";
 import {
   DEFAULT_REPO_HAS_TOKEN,
   LOG_ACTION_NAME,
@@ -27,7 +26,22 @@ import {
 import type { DefaultMode, Settings } from "./settings.ts";
 
 /** Shown until the backend answers; the backend owns the real defaults. */
-const PLACEHOLDER_SETTINGS: Settings = { defaultMode: "auto", defaultRepo: "", checkUpdates: true };
+const PLACEHOLDER_SETTINGS: Settings = { defaultMode: "auto", defaultRepo: "" };
+
+const UPDATING_URL = "https://github.com/jayden-husein/rederive-lh#updating";
+const UPDATE_NOTICE_LEAD = `Rederive now updates through LearnHarness. If Rederive's settings page says "Installed manually" or "Modified locally", reinstall it once from Browse to keep getting updates.`;
+const UPDATE_NOTICE_TEXT = `${UPDATE_NOTICE_LEAD} Don't delete the rederive-lh/data folder: it holds your maps and logs.`;
+const UPDATE_SETTINGS_TEXT = `${UPDATE_NOTICE_LEAD} Turn on Automatic updates on this page to get new versions by themselves.`;
+
+function showMeHowLink(doc: Document): HTMLAnchorElement {
+  const link = doc.createElement("a");
+  link.textContent = "Show me how";
+  link.href = UPDATING_URL;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  link.style.cssText = "font-size:0.875rem;text-decoration:underline";
+  return link;
+}
 
 const tooLong = (value: string) => (value.length > MAX_SOURCE_CHARS ? "Too long." : undefined);
 
@@ -63,8 +77,26 @@ function registerCards(ctx: PluginFrontendContext): void {
   }
 }
 
-/** Settings page: the settings rows, then the Updates panel. */
-function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: Settings }, updates: UpdatesUi): void {
+/** Fixed Updates text under the settings rows: no buttons, no network calls. */
+function mountUpdatesSection(container: HTMLElement): void {
+  const doc = container.ownerDocument;
+  const section = doc.createElement("section");
+  section.style.cssText = "margin-top:20px;padding-top:16px;border-top:1px solid var(--border)";
+  const heading = doc.createElement("h3");
+  heading.textContent = "Updates";
+  heading.style.cssText = "font-size:1rem;font-weight:600;margin:0";
+  const text = doc.createElement("p");
+  text.textContent = UPDATE_SETTINGS_TEXT;
+  text.style.cssText = "margin:4px 0 8px;color:var(--muted-foreground);font-size:0.875rem";
+  const linkRow = doc.createElement("p");
+  linkRow.style.cssText = "margin:0";
+  linkRow.append(showMeHowLink(doc));
+  section.append(heading, text, linkRow);
+  container.append(section);
+}
+
+/** Settings page: the settings rows, then the Updates text. */
+function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: Settings }): void {
   // One handle per open settings page (each window mounts its own).
   const handles = new Set<PluginWidgetHandle<PluginSettingsSchema>>();
   let loaded = false;
@@ -112,15 +144,6 @@ function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: S
       validate: (value) => tooLong(value) ?? (withoutCredentials(value.trim()) !== value.trim() ? DEFAULT_REPO_HAS_TOKEN : undefined),
       onChange: (value) => save({ defaultRepo: value }),
     },
-    {
-      type: "toggle",
-      key: "checkUpdates",
-      label: "Check for updates automatically",
-      description: "Asks GitHub for a newer release when LearnHarness starts and once a day. Updates install only when you click Update.",
-      value: s.checkUpdates,
-      disabled: !loaded,
-      onChange: (value) => save({ checkUpdates: value }),
-    },
   ];
 
   const load = () =>
@@ -138,12 +161,11 @@ function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: S
   ctx.registerSettings((container, signal) => {
     const doc = container.ownerDocument;
     const rowsSlot = doc.createElement("div");
-    const updatesSlot = doc.createElement("div");
-    container.append(rowsSlot, updatesSlot);
+    container.append(rowsSlot);
 
     const handle = ctx.ui.mountSettingsRows(rowsSlot, { rows: rows(settings.current, loaded) }, { signal });
     handles.add(handle);
-    updates.mountSection(updatesSlot, signal);
+    mountUpdatesSection(container);
     void load();
     return () => {
       handles.delete(handle);
@@ -152,6 +174,46 @@ function registerSettingsPage(ctx: PluginFrontendContext, settings: { current: S
   });
   void load();
   ctx.onResync(() => void load());
+}
+
+/** One-time dialog: how to move to updates through LearnHarness. Closing it any way records it seen. */
+function openUpdateNoticeDialog(ctx: PluginFrontendContext): void {
+  const report = () => {
+    void ctx.call(OPERATIONS.dismissUpdateNotice).catch(() => undefined);
+  };
+  const dialog = ctx.ui.openDialog(
+    {
+      title: "Rederive updates have moved",
+      onClose: report,
+      content: (container, signal) => {
+        const doc = container.ownerDocument;
+        const heading = doc.createElement("h2");
+        heading.textContent = "Rederive updates have moved";
+        const text = doc.createElement("p");
+        text.textContent = UPDATE_NOTICE_TEXT;
+        const linkRow = doc.createElement("p");
+        linkRow.append(showMeHowLink(doc));
+        const buttons = doc.createElement("div");
+        buttons.style.cssText = "display:flex;gap:8px;justify-content:flex-end;margin-top:12px";
+        const gotItSlot = doc.createElement("div");
+        buttons.append(gotItSlot);
+        container.append(heading, text, linkRow, buttons);
+        ctx.ui.mountButton(
+          gotItSlot,
+          {
+            label: "Got it",
+            onClick: () => {
+              report();
+              dialog.dispose();
+            },
+          },
+          { signal },
+        );
+        return () => container.replaceChildren();
+      },
+    },
+    { signal: ctx.signal },
+  );
 }
 
 /** Dialog: confirm the repo, then switch this chat to rederive mode. */
@@ -383,8 +445,15 @@ export function activate(ctx: PluginFrontendContext): void {
   const settings = { current: { ...PLACEHOLDER_SETTINGS } };
   registerCards(ctx);
   registerDesignCards(ctx);
-  registerSettingsPage(ctx, settings, registerUpdates(ctx));
+  registerSettingsPage(ctx, settings);
   registerStartAction(ctx, settings);
   registerLogAction(ctx);
   registerRestartNote(ctx);
+  // One-time notice, decided in the backend at activation.
+  void ctx
+    .call<boolean>(OPERATIONS.getUpdateNotice)
+    .then((show) => {
+      if (show && !ctx.signal.aborted) openUpdateNoticeDialog(ctx);
+    })
+    .catch(() => undefined);
 }

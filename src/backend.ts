@@ -1,16 +1,76 @@
 // Backend entry: activated once per LearnHarness server while the plugin is enabled.
+import { existsSync } from "node:fs";
+import { readdir, rm, stat } from "node:fs/promises";
+import { basename, dirname, join } from "node:path";
 import type { PluginBackendContext } from "learnharness-plugin-api";
+import { writeFileAtomic } from "./atomic.ts";
 import { proberInstructions, teacherInstructions } from "./instructions.ts";
 import { MapStore } from "./map-store.ts";
-import { MAX_SOURCE_CHARS, OPERATIONS, UPDATE_TOPIC, type LogView, type PendingStart, type StartRederiveResult } from "./names.ts";
+import { MAX_SOURCE_CHARS, OPERATIONS, type LogView, type PendingStart, type StartRederiveResult } from "./names.ts";
 import { createDesignQuestionType, createPickQuestionType } from "./grading.ts";
 import { SessionStore } from "./sessions.ts";
 import { SettingsStore, type Settings } from "./settings.ts";
 import { createTools, openRepoForChat, type ToolDeps } from "./tools.ts";
-import { removeLeftoverStages, Updater } from "./updates.ts";
 import { createBuildMapWorker } from "./worker.ts";
 
-const DAY_MS = 24 * 60 * 60 * 1000;
+/** Staging folders the old self-updater could leave beside dist/. */
+const STAGE_PREFIX = ".update-";
+
+/**
+ * Remove staging folders a crashed or failed old update left beside dist/. Safe at
+ * startup: the plugin is running from dist/, so none of them holds the only copy.
+ */
+export async function removeLeftoverStages(directory: string): Promise<void> {
+  if (basename(directory) !== "dist") return;
+  const parent = dirname(directory);
+  const entries = await readdir(parent, { withFileTypes: true }).catch(() => []);
+  for (const entry of entries) {
+    if (entry.isDirectory() && entry.name.startsWith(STAGE_PREFIX)) {
+      await rm(join(parent, entry.name), { recursive: true, force: true }).catch(() => undefined);
+    }
+  }
+}
+
+/** File in dataDirectory recording that the updates-moved notice was closed. Own file so settings saves can't overwrite it. */
+const UPDATE_NOTICE_MARKER = "updates-notice-seen";
+
+/** True when any of Rederive's own saved data exists; data/tasks belongs to the host. */
+async function hasSavedData(dataDirectory: string): Promise<boolean> {
+  for (const name of ["settings.json", "sessions.json", "repos"]) {
+    try {
+      await stat(join(dataDirectory, name));
+      return true;
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException).code !== "ENOENT") return true;
+    }
+  }
+  return false;
+}
+
+/**
+ * Must run before activation writes anything: warming a corrupt session store moves its file
+ * aside. A new install records the marker now so its second start isn't mistaken for an
+ * existing install; marker read/write failures show no notice so they never block activation.
+ */
+async function decideUpdateNotice(directory: string, dataDirectory: string): Promise<boolean> {
+  if (existsSync(join(dirname(directory), ".git"))) return false;
+  const marker = join(dataDirectory, UPDATE_NOTICE_MARKER);
+  try {
+    await stat(marker);
+    return false;
+  } catch (error) {
+    if ((error as NodeJS.ErrnoException).code !== "ENOENT") return false;
+  }
+  if (!(await hasSavedData(dataDirectory))) {
+    try {
+      await writeFileAtomic(marker, "");
+    } catch {
+      // A failed marker write must not block activation; a new user sees no notice anyway.
+    }
+    return false;
+  }
+  return true;
+}
 
 export interface StartRederiveInput {
   chatId: string;
@@ -36,6 +96,7 @@ function parseChatId(value: unknown): string {
 }
 
 export async function activate(ctx: PluginBackendContext): Promise<void> {
+  const showUpdateNotice = await decideUpdateNotice(ctx.directory, ctx.dataDirectory);
   // Read files first, so a failed read leaves nothing half-registered.
   const store = new SessionStore(ctx.dataDirectory);
   const settingsStore = new SettingsStore(ctx.dataDirectory);
@@ -85,37 +146,28 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
   ctx.registerQuestionType(createDesignQuestionType(graderDeps));
   ctx.registerQuestionType(createPickQuestionType(graderDeps));
 
-  // Updates: check at startup and once a day while the setting is on; install only on a click.
+  // A staging folder left by the old updater that installed this version.
   void removeLeftoverStages(ctx.directory);
-  const updater = new Updater({
-    manifest: ctx.manifest,
-    directory: ctx.directory,
-    // Global fetch; a parameter so tests can fake GitHub.
-    fetch: (url, init) => fetch(url, init),
-    signal: ctx.signal,
-    onChange: (state) => ctx.events.emit(UPDATE_TOPIC, state),
+
+  // One-time notice: the frontend asks on activation and reports when the dialog closes.
+  let noticePending = showUpdateNotice;
+  ctx.handle(OPERATIONS.getUpdateNotice, () => noticePending);
+  ctx.handle(OPERATIONS.dismissUpdateNotice, async () => {
+    if (!noticePending) return null;
+    noticePending = false;
+    try {
+      await writeFileAtomic(join(ctx.dataDirectory, UPDATE_NOTICE_MARKER), "");
+    } catch {
+      // A failed marker write must not fail closing; worst case the notice returns next start.
+    }
+    return null;
   });
-  let checkUpdates = settings.checkUpdates;
-  const autoCheck = () => {
-    if (checkUpdates && !ctx.signal.aborted) void updater.check();
-  };
-  autoCheck();
-  const timer = setInterval(autoCheck, DAY_MS);
-  timer.unref();
-  ctx.cleanup(() => clearInterval(timer));
-  ctx.handle(OPERATIONS.getUpdate, () => updater.state());
-  ctx.handle(OPERATIONS.checkUpdate, () => updater.check());
-  ctx.handle(OPERATIONS.installUpdate, () => updater.install());
 
   ctx.handle(OPERATIONS.getSettings, () => settingsStore.get());
   ctx.handle(OPERATIONS.saveSettings, async (input) => {
     const saved = await settingsStore.save(input);
     if (ctx.signal.aborted) return saved;
     applyInstructions(saved);
-    // Turning checks on checks right away when nothing has been checked this run.
-    const turnedOn = saved.checkUpdates && !checkUpdates;
-    checkUpdates = saved.checkUpdates;
-    if (turnedOn && updater.state().checkedAt === null) autoCheck();
     return saved;
   });
 

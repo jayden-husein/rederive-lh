@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { diagramPage, diagramsIn, MERMAID_CDN_VERSION } from "../scripts/diagrams.ts";
+import { diagramPage, diagramsIn, PELE_CDN_VERSION } from "../scripts/diagrams.ts";
 import type { Chat } from "../scripts/transcripts.ts";
 
 const fence = (body: string) => "```mermaid\n" + body + "\n```";
@@ -25,11 +25,14 @@ test("diagrams come from the teacher's messages and text, in order, with their t
   );
 });
 
-test("the page renders each diagram with a pinned Mermaid on the host's dark tokens, and shows errors in place", () => {
+test("the page renders each diagram with pinned pele 1.13.0 from the CDN on --pele-* tokens, and shows errors in place", () => {
   const page = diagramPage([{ source: 'flowchart LR\n  A["</script>"] --> B', timestamp: 0, where: "send_to_user" }]);
-  assert.match(page, new RegExp(`mermaid@${MERMAID_CDN_VERSION.replace(/\./g, "\\.")}/`));
-  assert.match(page, /securityLevel: "strict"/);
-  assert.match(page, /--background:/);
+  assert.equal(PELE_CDN_VERSION, "1.13.0");
+  assert.match(page, /import \{ render \} from "https:\/\/cdn\.jsdelivr\.net\/npm\/pele@1\.13\.0\/dist\/pele\.js"/);
+  assert.match(page, /const \{ svg \} = render\(d\.source, \{ fontFamily: "sans-serif", fontSize: 16, images: false, links: false \}\)/);
+  assert.match(page, /--pele-bg:/);
+  assert.match(page, /--pele-font:/);
+  assert.doesNotMatch(page, /mermaid@/);
   // Diagram sources travel as JSON, so a "</script>" in a label can't end the script.
   assert.doesNotMatch(page, /A\["<\/script>"\]/);
   assert.match(page, /\\u003c\/script>/);
