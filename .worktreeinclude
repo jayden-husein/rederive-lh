@@ -1,0 +1,4 @@
+# Gitignored files Orca copies into each new worktree.
+CLAUDE.md
+HANDOFF.md
+.claude/skills/learnharness-plugins
