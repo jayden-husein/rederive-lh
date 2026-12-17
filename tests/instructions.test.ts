@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { MERMAID_STYLE_LINE, modeRules, proberInstructions, teacherInstructions } from "../src/instructions.ts";
+import { modeRules, proberInstructions, teacherInstructions } from "../src/instructions.ts";
 import { TOOL_NAMES } from "../src/names.ts";
 import { DEFAULT_MODES, type Settings } from "../src/settings.ts";
 import { WORKER_INSTRUCTIONS } from "../src/worker.ts";
@@ -188,6 +188,7 @@ test("when stuck, the problem's own options go on the card, not in a chat messag
 
 test("the sketch rule keeps diagrams clean: short distinct labels, nothing loose, words in the message", () => {
   const text = modeRules("rederive");
+  assert.match(text, /3 to 6 nodes/);
   assert.match(text, /edge labels of one to three words, or none/);
   assert.match(text, /no two edges with the same label/);
   assert.match(text, /every node connected/);
@@ -196,17 +197,17 @@ test("the sketch rule keeps diagrams clean: short distinct labels, nothing loose
   assert.match(text, /Stuck on a concept.*A diagram here follows the sketch rules in 6/);
 });
 
-test("every diagram starts with the style line that frames edge labels like the boxes", () => {
-  const text = modeRules("rederive");
-  assert.ok(text.includes(MERMAID_STYLE_LINE), "the rule quotes the line verbatim");
-  assert.match(text, /first line, exactly/);
-  // The directive must be valid Mermaid init JSON, or Mermaid ignores or rejects it.
-  const json = /^%%\{init: (.*)\}%%$/.exec(MERMAID_STYLE_LINE)![1]!;
-  const config = JSON.parse(json) as { themeCSS: string };
-  // Host tokens only, so it follows the learner's theme (checked with Mermaid 11.12, strict).
-  assert.match(config.themeCSS, /\.edgeLabel p \{[^}]*border: 1px solid var\(--border\)/);
-  assert.match(config.themeCSS, /background-color: var\(--background\)/);
-  assert.doesNotMatch(config.themeCSS, /#[0-9a-f]{3,6}/i);
+test("no mode's rules carry a Mermaid init directive", () => {
+  for (const text of [
+    modeRules("rederive"),
+    modeRules("rederive", { partial: true }),
+    modeRules("onboarding"),
+    modeRules("onboarding", { partial: true }),
+    modeRules("normal"),
+    modeRules(null),
+  ]) {
+    assert.doesNotMatch(text, /%%\{init/);
+  }
 });
 
 test("the sketch rule gives Mermaid syntax that parses", () => {
