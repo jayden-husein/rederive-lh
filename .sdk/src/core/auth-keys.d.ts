@@ -35,6 +35,8 @@ export declare function isKnownAuthKey(id: string): boolean;
 export interface AuthProviderInfo {
     id: string;
     envVar: string;
+    /** Older shared credential still accepted by Pi, but not offered for new entries. */
+    legacyEnvVar?: string;
     label: string;
 }
 /**
@@ -53,8 +55,9 @@ export interface AuthProviderInfo {
  * account-scoped pair. Anthropic keeps ANTHROPIC_API_KEY only — its
  * AUTH_TOKEN/OAUTH_TOKEN alternates stay env-only. openai-codex exposes
  * no env-key (naturally absent). Providers sharing one env var (moonshotai
- * / moonshotai-cn, opencode / opencode-go, the qwen-token-plan pair,
- * xiaomi variants) each keep their own row — the UI groups as it wishes.
+ * / moonshotai-cn, opencode / opencode-go, xiaomi variants) each keep
+ * their own row. Qwen Token Plan uses plan-specific keys, with the old
+ * shared key for each region retained as a fallback.
  */
 export declare const AUTH_PROVIDER_KEYS: readonly AuthProviderInfo[];
 /**

@@ -71,7 +71,7 @@ export declare function estimateMessageTokens(message: LhMessage | AgentMessage,
  * so pre-marker usage is not a valid anchor (pi's "don't trust usage
  * captured before a later compaction" law). Index into messages, or
  * null. */
-export declare function lastAssistantUsageIndex(messages: readonly (LhMessage | AgentMessage)[]): number | null;
+export declare function lastAssistantUsageIndex(messages: readonly (LhMessage | AgentMessage)[], requestProvider?: string): number | null;
 export interface ContextTokenEstimate {
     /** The estimate the trigger should compare against the threshold. */
     tokens: number;

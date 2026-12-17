@@ -67,12 +67,11 @@ export declare const JOB_TOOLS: readonly ["research", "demo", "visual"];
  *  (research, not researcher; pdf is the PDF-reader dispatch, sources v0
  *  2026-09). */
 export declare const TOGGLEABLE_TOOLS: readonly ["research", "demo", "visual", "pdf"];
-/** The keys the settings WRITE side accepts in agent.tools: the plain
- *  toggleables PLUS the quizzing-mechanics switch (`explain: true` arms
- *  free-recall quizzing and drops the MC quiz — see quizMechanics in
- *  agent/tools.ts; owner 2026-09-27). `quiz` itself stays unwritable:
- *  mechanics-managed, never individually toggleable. */
-export declare const WRITABLE_TOOL_KEYS: readonly ["research", "demo", "visual", "pdf", "explain"];
+export declare const QUERY_SESSIONS_TOOL = "query_sessions";
+/** Writable agent.tools keys: the job toggles, the main-session memory
+ * switch, and the quizzing-mechanics switch (`explain: true` arms free
+ * recall). `quiz` itself stays mechanics-managed, not individually writable. */
+export declare const WRITABLE_TOOL_KEYS: readonly ["research", "demo", "visual", "pdf", "explain", "query_sessions"];
 /** The resolved settings → factory seam shape (Platform wires chat-handler
  *  to pass this through from the settings record; storage and defaults are
  *  Platform's lane). JSON-native: a partial record keyed by tool name.

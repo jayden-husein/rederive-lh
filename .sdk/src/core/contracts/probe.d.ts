@@ -9,18 +9,15 @@
  * queues the handoff steer through the wake pipeline so the teacher starts
  * immediately after the prober's turn ends (auto-wake, user-decided).
  *
- * Assessment shape (v1 — refine later): the probe was a binary search per
- * dependency strand; the assessment formalizes exactly that. A list of the
- * strands the lesson will depend on, each with a free-form read of where
- * the learner's edge sits.
+ * The assessment groups the evidence by dependency strand, with a
+ * free-form account of the learner's understanding for each.
  */
 import { Type, type Static } from "typebox";
 /** One dependency strand the planned lesson will rest on. */
 export interface ProbeStrand {
     /** Name/description of the strand (e.g. "the derivative as a limit"). */
     strand: string;
-    /** Free-form: where the learner's edge sits on this strand — floor,
-     *  ceiling, misconceptions found, what to build from. */
+    /** Free-form: what the learner can build on and what remains uncertain. */
     assessment: string;
 }
 /** The prober's read of the learner, carried by probe_done. */
@@ -59,4 +56,4 @@ export interface ProbeDoneResult {
  *  future context. The agent sees this fixed line instead; `details`
  *  carries only {ok:true} for the record/UI. Same doctrine as
  *  CONCLUDE_ACK_TEXT. */
-export declare const PROBE_DONE_ACK_TEXT = "Assessment recorded \u2014 it is shown to the learner now and the teacher plans from it. Say your closing sentence and end your turn; the teaching phase takes over from here.";
+export declare const PROBE_DONE_ACK_TEXT = "Assessment recorded \u2014 it is shown to the learner now and the teacher plans from it. The turn ends here; the teaching phase takes over from here.";
