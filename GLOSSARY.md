@@ -12,6 +12,10 @@ _Avoid_: map file, plan
 One design decision on the decision map, presented to the learner without its answer.
 _Avoid_: decision (when talking to the learner), step, question
 
+**Attempt**:
+One answer the learner gave to a problem on a graded card, with its verdict and how sure they were.
+_Avoid_: try, submission, guess
+
 **Log**:
 The learner's record for one repo of which problems they finished or skipped, and what they derived.
 _Avoid_: progress file, history
