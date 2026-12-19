@@ -55,7 +55,8 @@ replace or delete a listed release's tag or zip: that stops automatic listing.
 Copies on 0.3.0 to 0.3.2 have the old self-updater (0.3.3 removes it), which reads
 `releases/latest`, so keep the `vX.Y.Z` tag and the
 `rederive-lh-<version>.zip` asset name for them. Those updaters also refuse a
-release whose `minAppVersion` is higher than the running copy's (0.3.3 keeps
-`minAppVersion` at 0.6.1 for this reason). A release whose backend fails to
-activate also breaks the old updater: those users must replace `dist\` by hand.
-That is what step 2's CI run guards.
+release whose `minAppVersion` is higher than the running copy's. Since 0.4.0
+`minAppVersion` is 0.9.0, so copies on 0.3.0 to 0.3.2 refuse it and must
+reinstall from Browse; the release notes must say so first. A release whose
+backend fails to activate also breaks the old updater: those users must replace
+`dist\` by hand. That is what step 2's CI run guards.

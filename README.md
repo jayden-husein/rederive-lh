@@ -86,9 +86,8 @@ explain why it's designed this way? Saying "switch modes", "rederive this" or
 
 ## Install
 
-**You need:** LearnHarness 0.6.1 or later, and `git` on `PATH`. Use Git 2.45 or
+**You need:** LearnHarness 0.9.0 or later, and `git` on `PATH`. Use Git 2.45 or
 later: older versions lack one of the protections under [Safety](#safety).
-Installing from Browse needs LearnHarness 0.8.0 or later.
 
 | System | Getting git |
 |---|---|
