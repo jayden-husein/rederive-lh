@@ -126,8 +126,7 @@ versions by themselves, or click **Update now** there. Your maps, logs and
 settings in `rederive-lh/data` are kept.
 
 If Rederive's settings page says **"Installed manually"** or **"Modified
-locally"**, reinstall it once from Browse to keep getting updates. These steps
-need LearnHarness 0.9.0 or later.
+locally"**, reinstall it once from Browse to keep getting updates.
 
 #### "Installed manually"
 

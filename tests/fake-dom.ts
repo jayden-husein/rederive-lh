@@ -1,5 +1,5 @@
 // A stand-in DOM for the browser code's tests: only the element calls design-view.ts
-// and main.ts make. What a real browser adds (focus, maxLength while
+// and main.ts make. Focus is simplified here; what a real browser adds (maxLength while
 // typing, the capture order of key handlers) is checked in the app.
 
 type Listener = (event: unknown) => void;

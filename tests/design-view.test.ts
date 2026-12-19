@@ -8,7 +8,7 @@ import type {
   PluginQuestionEditorProps,
   PluginQuestionRenderer,
 } from "learnharness-plugin-api";
-import { DESIGN_QUESTION, MAX_DESIGN_CHARS, PICK_QUESTION } from "../src/design-card.ts";
+import { DESIGN_QUESTION, MAX_DESIGN_CHARS, PICK_QUESTION, stepConfidence, type Confidence } from "../src/design-card.ts";
 import { registerDesignCards } from "../src/design-view.ts";
 import { FakeDocument, type FakeElement } from "./fake-dom.ts";
 
@@ -18,13 +18,11 @@ const OPTIONS = [
 ];
 
 interface FakePicker {
-  slot: FakeElement;
   input: FakeElement;
-  props: { label: string; value: number; onChange: (value: number) => void; disabled?: boolean };
-  updates: { value?: number; disabled?: boolean }[];
+  props: { label: string; value: Confidence; onChange: (value: Confidence) => void; disabled?: boolean };
+  updates: { value?: Confidence; disabled?: boolean }[];
   focuses: number;
   disposed: number;
-  signal: AbortSignal;
 }
 
 /** Both card renderers, with host widgets that only record what they were given. */
@@ -39,19 +37,17 @@ function cards() {
     ui: {
       mountMarkdown: (_slot: unknown, props: { text: string }) => (markdown.push(props.text), widget),
       mountBadge: (_slot: unknown, props: { text: string; color?: string }) => (badges.push(props), widget),
-      mountConfidencePicker: (slot: unknown, props: FakePicker["props"], options: { signal: AbortSignal }) => {
+      mountConfidencePicker: (slot: unknown, props: FakePicker["props"]) => {
         const slotElement = slot as FakeElement;
         const input = slotElement.ownerDocument.createElement("input");
         input.type = "range";
         input.disabled = !!props.disabled;
-        const record: FakePicker = { slot: slotElement, input, props: { ...props }, updates: [], focuses: 0, disposed: 0, signal: options.signal };
+        const record: FakePicker = { input, props: { ...props }, updates: [], focuses: 0, disposed: 0 };
         // The host picker advances on focused arrows unless the card claims the key first.
         input.addEventListener("keydown", (event: unknown) => {
           const { key } = event as { key: string };
           if (record.props.disabled || (key !== "ArrowLeft" && key !== "ArrowRight")) return;
-          const stops = [0, 30, 50, 70, 90, 100];
-          const at = stops.indexOf(record.props.value);
-          const next = stops[Math.min(stops.length - 1, Math.max(0, at + (key === "ArrowRight" ? 1 : -1)))]!;
+          const next = stepConfidence(record.props.value, key === "ArrowRight" ? 1 : -1);
           if (next !== record.props.value) record.props.onChange(next);
         });
         slotElement.append(input);
@@ -143,9 +139,11 @@ test("one key press moves one stop even when the host picker has focus", () => {
   assert.deepEqual(states.at(-1), { status: "ready", value: { design: "a queue", confidence: 50 } });
 });
 
-test("a version 1 card has no picker: the arrow keys stay with the text box and the answer has no confidence", () => {
-  const { states, type, press, pickers } = mountEditor(1);
+test("a version 1 card has no picker: Tab and arrows stay with the text box and the answer has no confidence", () => {
+  const { box, handle, states, type, press, pickers } = mountEditor(1);
   assert.equal(pickers.length, 0);
+  box.focus();
+  assert.equal(handle.handleKeyDown!("Tab"), "pass");
   type("a queue");
   assert.equal(press("ArrowLeft"), false);
   assert.equal(press("ArrowRight"), false);
@@ -165,10 +163,13 @@ test("Tab moves from the answer to the picker and passes on from the picker", ()
 });
 
 test("a confidence set on the host picker before typing is kept for the answer", () => {
-  const { states, type, pickers } = mountEditor(2);
+  const { states, type, pickers, handle } = mountEditor(2);
   pickers[0]!.props.onChange(90);
   assert.equal(pickers[0]!.props.value, 90);
   assert.equal(pickers[0]!.updates.some((u) => u.value === 90), true);
+  // The host sends its saved empty answer back before any text is typed.
+  handle.update({ answer: { status: "empty" }, active: true });
+  assert.equal(pickers[0]!.props.value, 90);
   type("a queue");
   assert.deepEqual(states.at(-1), { status: "ready", value: { design: "a queue", confidence: 90 } });
 });
@@ -197,6 +198,24 @@ test("a disposed editor stops listening for keys and publishes nothing more", ()
   assert.equal(states.length, before);
 });
 
+test("Tab on the pick card moves from the options to the picker and passes on from the picker", () => {
+  const { doc, radios, handle, pickers } = mountEditor(2, OPTIONS);
+  radios[1]!.focus();
+  assert.equal(handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(doc.activeElement, pickers[0]!.input);
+  assert.equal(pickers[0]!.focuses, 1);
+  assert.equal(handle.handleKeyDown!("Tab"), "pass");
+});
+
+test("a disposed pick card removes its key listener and disposes its picker", () => {
+  const { doc, radios, states, handle, pickers, press } = mountEditor(2, OPTIONS);
+  handle.dispose();
+  assert.equal(doc.keydown.length, 0);
+  assert.equal(pickers[0]!.disposed, 1);
+  assert.equal(press("ArrowLeft", radios[0]!), false);
+  assert.equal(states.length, 0);
+});
+
 test("the pick card publishes the letter; a confidence set on the picker before the pick is kept for it", () => {
   const { radios, states, pick, press, pickers } = mountEditor(2, OPTIONS);
   assert.equal(radios.length, 2);
@@ -212,21 +231,25 @@ test("the pick card publishes the letter; a confidence set on the picker before 
 });
 
 test("the pick card shows a saved answer, and locks the picker once it is no longer active", () => {
-  const { radios, states, handle, pick, pickers, press } = mountEditor(2, OPTIONS);
+  const { doc, radios, states, handle, pick, pickers, press } = mountEditor(2, OPTIONS);
+  radios[0]!.focus();
   handle.update({ answer: { status: "ready", value: { choice: "A", confidence: 90 } }, active: false });
   assert.deepEqual(radios.map((r) => [r.checked, r.disabled]), [[true, true], [false, true]]);
   assert.equal(pickers[0]!.props.disabled, true);
   assert.equal(pickers[0]!.props.value, 90);
-  pick(1);
+  const updates = pickers[0]!.updates.length;
   press("ArrowLeft", pickers[0]!.input);
-  assert.equal(states.length, 0);
-});
-
-test("a version 1 card has no picker to tab to or lock", () => {
-  const { box, handle, pickers } = mountEditor(1);
-  box.focus();
-  assert.equal(pickers.length, 0);
+  assert.equal(pickers[0]!.props.value, 90);
+  press("ArrowRight", pickers[0]!.input);
+  assert.equal(pickers[0]!.props.value, 90);
+  pickers[0]!.props.onChange(30);
+  assert.equal(pickers[0]!.props.value, 90);
+  assert.equal(pickers[0]!.updates.length, updates);
   assert.equal(handle.handleKeyDown!("Tab"), "pass");
+  assert.equal(pickers[0]!.focuses, 0);
+  assert.equal(doc.activeElement, radios[0]);
+  pick(1);
+  assert.equal(states.length, 0);
 });
 
 test("an answered card shows the answer, the verdict with the confidence, and the constraint it fails", () => {
