@@ -113,7 +113,7 @@ test("backend registers the worker, tools, instructions and frontend operations"
   assert.equal(cleanups.length, 0, "no daily timer is registered");
   assert.deepEqual(intervals, [], "activation registers no interval timer");
   assert.deepEqual(await handlers.get("get-log")!({ chatId: "c" }), { repoName: null, path: null, text: "", archived: [] });
-  assert.deepEqual(await handlers.get("get-panel")!({ chatId: "c" }), { repoName: null, problem: null, constraints: [] });
+  assert.deepEqual(await handlers.get("get-panel")!({ chatId: "c" }), { repoName: null, problem: null, constraints: [], attempts: [] });
   assert.equal(await handlers.get("pending-start")!({ chatId: "c" }), null);
   await assert.rejects(Promise.resolve(handlers.get("clear-start")!({ chatId: "c" })), /stamp is required/);
 

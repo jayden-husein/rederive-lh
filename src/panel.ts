@@ -1,11 +1,34 @@
-// Works out the panel's current problem and the constraints given so far from the saved chat,
-// the decision map and the session's repo-change time. The chat record is untrusted input:
-// an unexpected or missing field skips that card, never throws.
-import { DESIGN_QUESTION, PICK_QUESTION } from "./design-card.ts";
+// Works out the panel's current problem, the constraints given so far and the learner's
+// attempts from the saved chat, the decision map and the session's repo-change time. The chat
+// record is untrusted input: an unexpected or missing field skips that card, never throws.
+import {
+  DESIGN_QUESTION,
+  PICK_QUESTION,
+  gradeView,
+  readConfidence,
+  readGrade,
+  type Confidence,
+} from "./design-card.ts";
 import type { StoredMap } from "./map.ts";
-import { TOOL_NAMES, type PanelView } from "./names.ts";
+import { TOOL_NAMES, type PanelAttempt, type PanelView } from "./names.ts";
 
 const PLUGIN_ID = "rederive-lh";
+
+interface Card {
+  typeId: string;
+  problemId: string;
+  constraintsGiven: number;
+  payload: Record<string, unknown>;
+  questionId: string | null;
+}
+
+interface RawAttempt {
+  id: string;
+  text: string;
+  letter: string | null;
+  confidence: Confidence | null;
+  outcome: Record<string, unknown> | null;
+}
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -24,7 +47,7 @@ function cutoffMs(mapBuiltAt: string, repoChangedAt: string | null): number {
   return built ?? changed ?? Number.NEGATIVE_INFINITY;
 }
 
-function cardPayload(entry: unknown): { problemId: string; constraintsGiven: number } | null {
+function cardPayload(entry: unknown): Card | null {
   const e = asRecord(entry);
   if (!e || e.pluginId !== PLUGIN_ID || (e.typeId !== DESIGN_QUESTION.typeId && e.typeId !== PICK_QUESTION.typeId)) return null;
   const input = asRecord(e.input);
@@ -33,7 +56,8 @@ function cardPayload(entry: unknown): { problemId: string; constraintsGiven: num
   const { problemId, constraintsGiven } = payload;
   if (typeof problemId !== "string" || !problemId) return null;
   if (typeof constraintsGiven !== "number" || !Number.isInteger(constraintsGiven) || constraintsGiven < 0) return null;
-  return { problemId, constraintsGiven };
+  const questionId = typeof e.questionId === "string" && e.questionId ? e.questionId : null;
+  return { typeId: e.typeId, problemId, constraintsGiven, payload, questionId };
 }
 
 /** Cards in one assistant message, in content-index order. */
@@ -49,6 +73,25 @@ function cardsIn(message: Record<string, unknown>): unknown[] {
     .map((key) => questions[key]);
 }
 
+/** The learner's answer from one matched result, or null when it isn't a valid saved answer. */
+function parseAnswer(card: Card, details: Record<string, unknown>): { text: string; letter: string | null; confidence: Confidence | null } | null {
+  const answer = asRecord(details.answer);
+  if (!answer) return null;
+  const confidence = readConfidence(answer);
+  const rawOptions = card.payload.options;
+  const isPick = card.typeId === PICK_QUESTION.typeId || (Array.isArray(rawOptions) && rawOptions.length > 0);
+  if (isPick) {
+    if (typeof answer.choice !== "string" || !answer.choice) return null;
+    const picked = Array.isArray(rawOptions)
+      ? rawOptions.map((item) => asRecord(item)).find((option) => option?.letter === answer.choice)
+      : null;
+    if (!picked || typeof picked.text !== "string" || !picked.text) return null;
+    return { text: picked.text, letter: answer.choice, confidence };
+  }
+  if (typeof answer.design !== "string" || !answer.design.trim()) return null;
+  return { text: answer.design, letter: null, confidence };
+}
+
 export function panelView(record: unknown, map: StoredMap, repoName: string, repoChangedAt: string | null): PanelView {
   const cutoff = cutoffMs(map.builtAt, repoChangedAt);
   const decisions = new Map(map.decisions.map((decision) => [decision.id, decision]));
@@ -56,6 +99,16 @@ export function panelView(record: unknown, map: StoredMap, repoName: string, rep
   const messages = chat && Array.isArray(chat.messages) ? chat.messages : [];
   let currentId: string | null = null;
   let constraintsUsed = 0;
+  let rawAttempts: RawAttempt[] = [];
+  // A card is matched to its answer by question id; the host makes it unique.
+  const pending = new Map<string, Card>();
+
+  const clearCurrent = () => {
+    currentId = null;
+    constraintsUsed = 0;
+    rawAttempts = [];
+    pending.clear();
+  };
 
   for (const raw of messages) {
     const message = asRecord(raw);
@@ -70,9 +123,11 @@ export function panelView(record: unknown, map: StoredMap, repoName: string, rep
         if (currentId === card.problemId) {
           constraintsUsed = Math.max(constraintsUsed, card.constraintsGiven);
         } else {
+          clearCurrent();
           currentId = card.problemId;
           constraintsUsed = card.constraintsGiven;
         }
+        if (card.questionId !== null) pending.set(card.questionId, card);
       }
     } else if (
       message.role === "toolResult"
@@ -80,19 +135,51 @@ export function panelView(record: unknown, map: StoredMap, repoName: string, rep
     ) {
       const details = asRecord(message.details);
       if (!details || typeof details.id !== "string") continue;
-      if (currentId !== null && details.id === currentId) {
-        currentId = null;
-        constraintsUsed = 0;
-      }
+      if (currentId !== null && details.id === currentId) clearCurrent();
+    } else if (
+      message.role === "toolResult"
+      && (message.toolName === DESIGN_QUESTION.toolName || message.toolName === PICK_QUESTION.toolName)
+    ) {
+      const details = asRecord(message.details);
+      if (!details || typeof details.questionId !== "string") continue;
+      const card = pending.get(details.questionId);
+      if (!card) continue;
+      pending.delete(details.questionId);
+      if (message.isError === true || details.kind !== "plugin-question") continue;
+      const parsed = parseAnswer(card, details);
+      if (!parsed) continue;
+      rawAttempts.push({
+        id: details.questionId,
+        text: parsed.text,
+        letter: parsed.letter,
+        confidence: parsed.confidence,
+        outcome: asRecord(details.grading),
+      });
     }
   }
 
-  if (currentId === null) return { repoName, problem: null, constraints: [] };
+  if (currentId === null) return { repoName, problem: null, constraints: [], attempts: [] };
   const decision = decisions.get(currentId)!;
   const count = Math.min(constraintsUsed, decision.constraints.length);
+  const constraints = decision.constraints.slice(0, count).map((constraint) => constraint.text);
+  const attempts: PanelAttempt[] = rawAttempts
+    .slice()
+    .reverse()
+    .map((attempt) => {
+      const view = gradeView(attempt.outcome, attempt.confidence);
+      const grade = attempt.outcome && "result" in attempt.outcome ? readGrade(attempt.outcome.result) : null;
+      const filtered = grade?.constraint && !constraints.includes(grade.constraint) ? { ...view, detail: null } : view;
+      return {
+        id: attempt.id,
+        text: attempt.text,
+        letter: attempt.letter,
+        grade: filtered,
+      };
+    });
   return {
     repoName,
     problem: { title: decision.title, text: decision.problem },
-    constraints: decision.constraints.slice(0, count).map((constraint) => constraint.text),
+    constraints,
+    attempts,
   };
 }

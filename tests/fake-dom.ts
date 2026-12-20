@@ -10,11 +10,15 @@ export class FakeElement {
   parent: FakeElement | null = null;
   children: FakeElement[] = [];
   style: Record<string, string> = {};
+  className = "";
   value = "";
   textContent = "";
   type = "";
   checked = false;
   disabled = false;
+  scrollTop = 0;
+  focusOptions: { preventScroll?: boolean } | null = null;
+  private attributes = new Map<string, string>();
   private listeners = new Map<string, Listener[]>();
 
   constructor(ownerDocument: FakeDocument, tagName: string) {
@@ -31,17 +35,27 @@ export class FakeElement {
     if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
     this.parent = null;
   }
-  replaceChildren(): void {
+  replaceChildren(...nodes: FakeElement[]): void {
     for (const child of this.children) child.parent = null;
     this.children = [];
+    if (nodes.length === 0) this.scrollTop = 0;
+    this.append(...nodes);
   }
   contains(node: FakeElement | null): boolean {
     for (let n = node; n; n = n.parent) if (n === this) return true;
     return false;
   }
-  setAttribute(): void {}
-  focus(): void {
-    if (!this.disabled) this.ownerDocument.activeElement = this;
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
+  focus(options?: { preventScroll?: boolean }): void {
+    if (!this.disabled) {
+      this.ownerDocument.activeElement = this;
+      this.focusOptions = options ?? null;
+    }
   }
   addEventListener(type: string, listener: Listener): void {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);

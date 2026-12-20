@@ -79,6 +79,25 @@ export interface PendingStart {
   stamp: string;
 }
 
+/** The answered card's badge wording, tone and constraint line. */
+export interface GradeView {
+  badge: string;
+  tone: "good" | "mid" | "bad" | "none";
+  detail: string | null;
+}
+
+/** One learner attempt on the current problem, built field by field from its saved card and answer. */
+export interface PanelAttempt {
+  /** Stable key from the saved question id, so an expanded attempt stays expanded across refetches. */
+  id: string;
+  /** The learner's design, or the picked option's text. */
+  text: string;
+  /** The picked option's letter; null for a design answer. */
+  letter: string | null;
+  /** The answered card's badge wording, tone and constraint line (only when the constraint is in the panel). */
+  grade: GradeView;
+}
+
 /** What the side panel shows of the current problem; only learner-visible text. */
 export interface PanelView {
   /** Null when this chat has no repo open. */
@@ -86,6 +105,8 @@ export interface PanelView {
   problem: { title: string; text: string } | null;
   /** The problem's first N constraints, where N is the highest used by its cards since it became current. */
   constraints: string[];
+  /** The current problem's attempts, newest first. */
+  attempts: PanelAttempt[];
 }
 
 /** What the get-log operation returns to the "Show rederive log" dialog. */

@@ -1,16 +1,23 @@
-// The Rederive side panel: the current problem and the constraints given so far.
-// All text is plain text, styled with host theme tokens in one wrapping column.
+// The Rederive side panel: the current problem, the constraints given so far and the
+// learner's attempts. All text is plain text, styled with host theme tokens in one column.
 import type { PluginFrontendContext, PluginSidePanelContext } from "learnharness-plugin-api";
+import { TONE_COLORS } from "./design-view.ts";
 import {
   errorMessage,
   NO_REPO_MESSAGE,
   OPERATIONS,
   PANEL_REFRESH_TOPIC,
   PANEL_TITLE,
+  type PanelAttempt,
   type PanelView,
 } from "./names.ts";
 
 const PANEL_ID = "rederive-panel";
+
+interface RenderState {
+  expanded: Set<string>;
+  buttons: Map<string, HTMLButtonElement>;
+}
 
 function muted(doc: Document, text: string): HTMLElement {
   const p = doc.createElement("p");
@@ -19,11 +26,9 @@ function muted(doc: Document, text: string): HTMLElement {
   return p;
 }
 
-function startPanel(container: HTMLElement): HTMLElement {
+function panelRoot(container: HTMLElement): HTMLElement {
   const root = container.ownerDocument.createElement("div");
   root.className = "rederive-panel";
-  container.replaceChildren();
-  container.append(root);
   return root;
 }
 
@@ -37,12 +42,45 @@ function section(doc: Document, heading: string): HTMLElement {
   return s;
 }
 
-function renderView(container: HTMLElement, view: PanelView): void {
+function attemptButton(doc: Document, attempt: PanelAttempt, state: RenderState): HTMLButtonElement {
+  const button = doc.createElement("button");
+  button.type = "button";
+  button.className = "rederive-panel-attempt";
+  const expanded = state.expanded.has(attempt.id);
+  button.setAttribute("aria-expanded", expanded ? "true" : "false");
+  button.addEventListener("click", () => {
+    const next = !state.expanded.has(attempt.id);
+    if (next) state.expanded.add(attempt.id);
+    else state.expanded.delete(attempt.id);
+    button.setAttribute("aria-expanded", next ? "true" : "false");
+  });
+  const badge = doc.createElement("span");
+  badge.className = "rederive-panel-badge";
+  badge.textContent = attempt.grade.badge;
+  const color = TONE_COLORS[attempt.grade.tone];
+  if (color) badge.style.color = color;
+  const answer = doc.createElement("span");
+  answer.className = "rederive-panel-answer";
+  answer.textContent = attempt.letter ? `${attempt.letter}. ${attempt.text}` : attempt.text;
+  button.append(badge, answer);
+  if (attempt.grade.detail) {
+    const detail = doc.createElement("span");
+    detail.className = "rederive-panel-detail";
+    detail.textContent = attempt.grade.detail;
+    button.append(detail);
+  }
+  return button;
+}
+
+function renderView(container: HTMLElement, view: PanelView, state: RenderState): void {
   const doc = container.ownerDocument;
-  const root = startPanel(container);
+  const focusedId = [...state.buttons].find(([, button]) => button === doc.activeElement)?.[0] ?? null;
+  const root = panelRoot(container);
+  state.buttons.clear();
 
   if (view.repoName === null) {
     root.append(muted(doc, NO_REPO_MESSAGE));
+    container.replaceChildren(root);
     return;
   }
 
@@ -71,11 +109,29 @@ function renderView(container: HTMLElement, view: PanelView): void {
     }
     constraints.append(list);
   }
-  root.append(current, constraints);
+
+  const attemptsSection = section(doc, "Your attempts");
+  if (view.attempts.length === 0) {
+    attemptsSection.append(muted(doc, "No attempts yet."));
+  } else {
+    const list = doc.createElement("div");
+    list.className = "rederive-panel-attempts";
+    for (const attempt of view.attempts) {
+      const button = attemptButton(doc, attempt, state);
+      list.append(button);
+      state.buttons.set(attempt.id, button);
+    }
+    attemptsSection.append(list);
+  }
+  root.append(current, constraints, attemptsSection);
+  container.replaceChildren(root);
+  if (focusedId !== null) state.buttons.get(focusedId)?.focus({ preventScroll: true });
 }
 
 function renderError(container: HTMLElement, message: string): void {
-  startPanel(container).append(muted(container.ownerDocument, message));
+  const root = panelRoot(container);
+  root.append(muted(container.ownerDocument, message));
+  container.replaceChildren(root);
 }
 
 function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context: PluginSidePanelContext): () => void {
@@ -89,13 +145,14 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
   let requestId = 0;
   let rendered = false;
   let disposed = false;
+  const state: RenderState = { expanded: new Set(), buttons: new Map() };
 
   const refresh = async () => {
     const id = ++requestId;
     try {
       const view = await ctx.call<PanelView>(OPERATIONS.getPanel, { chatId });
       if (signal.aborted || disposed || id !== requestId) return;
-      renderView(container, view);
+      renderView(container, view, state);
       rendered = true;
     } catch (error) {
       if (signal.aborted || disposed || id !== requestId) return;
@@ -103,7 +160,9 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
     }
   };
 
-  startPanel(container).append(muted(container.ownerDocument, "Loading…"));
+  const loading = panelRoot(container);
+  loading.append(muted(container.ownerDocument, "Loading…"));
+  container.replaceChildren(loading);
   const offEvent = ctx.onAppEvent((event) => {
     if (event.type === "record-changed" || event.type === "turn-started" || event.type === "turn-settled") {
       if (event.chatId === chatId) void refresh();
