@@ -2,7 +2,7 @@
 // so dictation comes into the box) and the pick card (option rows; the host thinking
 // box takes the reasoning and dictation). Both share the answered view: the answer, the
 // verdict badge (with how sure they were) and the constraint it fails. Version 2 cards
-// add a confidence slider under the answer. Option texts and saved answers go through
+// add the host confidence picker under the answer. Option texts and saved answers go through
 // the host Markdown pipeline; styles.css uses host theme tokens.
 import type {
   PluginFrontendContext,
@@ -14,9 +14,6 @@ import type {
 import {
   answerText,
   CARD_CONTRACT_VERSION,
-  CONFIDENCE_COLORS,
-  CONFIDENCE_STOPS,
-  confidenceRailStyle,
   DEFAULT_CONFIDENCE,
   stepConfidence,
   DESIGN_QUESTION,
@@ -25,7 +22,6 @@ import {
   PICK_QUESTION,
   readConfidence,
   SHOWN_CONTRACT_VERSIONS,
-  snapConfidence,
   type Confidence,
   type DesignAnswer,
   type DesignPayload,
@@ -46,114 +42,92 @@ const TONE_COLORS: Record<GradeView["tone"], string | undefined> = {
 /** A draft: any part of either answer shape, as the host hands it back. */
 type Draft = Partial<{ choice: string; design: string; confidence: Confidence }>;
 
-interface ConfidenceSlider {
-  /** Null on a version 1 card, which has no slider: its saved schema has no confidence. */
+interface ConfidencePicker {
+  /** Null on a version 1 card, which has no picker: its saved schema has no confidence. */
   value(): Confidence | null;
   apply(value: Confidence | null, active: boolean): void;
   /** ← / →: one stop down or up. True when it moved, so the caller can claim the key. */
   step(delta: number): boolean;
-  /** Move focus to the slider; false on a version 1 card, which has none. */
+  /** Move focus to the picker; false on a version 1 card, which has none. */
   focus(): boolean;
-  /** True when `target` is the slider itself. */
+  /** True when `target` is inside the host picker. */
   owns(target: EventTarget | null): boolean;
+  dispose(): void;
 }
 
 /**
- * Plain ← / → anywhere in the card (the text box, the options, the slider) move the
+ * Plain ← / → anywhere in the card (the text box, the options, the picker) move the
  * confidence one stop: design answers are mostly dictated, so the text box doesn't need
  * them for the caret (decided with the user, 2026-11-15). The listener is on the window in
- * the capture phase, so it sees the key before the host's own handlers can claim it.
+ * the capture phase, so it sees the key before the host's own picker can also move it.
  */
-function listenForArrows(root: HTMLElement, slider: ConfidenceSlider, signal: AbortSignal): () => void {
+function listenForArrows(root: HTMLElement, picker: ConfidencePicker, signal: AbortSignal): () => void {
   const view = root.ownerDocument.defaultView;
   if (!view) return () => undefined;
   const onKey = (event: KeyboardEvent) => {
     if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
     if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey || event.isComposing) return;
-    // A version 1 card has no slider: the keys stay with the text box.
-    if (slider.value() === null) return;
+    // A version 1 card has no picker: the keys stay with the text box.
+    if (picker.value() === null) return;
     if (!(event.target instanceof Node) || !root.contains(event.target)) return;
     event.preventDefault();
     event.stopPropagation();
-    slider.step(event.key === "ArrowRight" ? 1 : -1);
+    picker.step(event.key === "ArrowRight" ? 1 : -1);
   };
   view.addEventListener("keydown", onKey, { capture: true, signal });
   return () => view.removeEventListener("keydown", onKey, { capture: true });
 }
 
-/** Tab from the answer moves to the slider (the host's Tab chain doesn't know it); Tab from the slider goes on. */
-function tabToSlider(slider: ConfidenceSlider, root: HTMLElement): "handled" | "pass" {
+/** Tab from the answer moves to the picker (the host's Tab chain doesn't know it); Tab from the picker goes on. */
+function tabToPicker(picker: ConfidencePicker, root: HTMLElement): "handled" | "pass" {
   const focused = root.ownerDocument.activeElement;
-  if (slider.owns(focused) || !root.contains(focused)) return "pass";
-  return slider.focus() ? "handled" : "pass";
+  if (picker.owns(focused) || !root.contains(focused)) return "pass";
+  return picker.focus() ? "handled" : "pass";
 }
 
-/**
- * A copy of the native quiz's confidence row: "CONFIDENCE", a rail filled in the stop's
- * colour with ticks at the inner stops, a thumb in that colour, and the percent. Drags snap
- * to the stops; ←/→ move one stop. Rests at 50%. `onChange` runs when it moves.
- */
-function mountConfidence(root: HTMLElement, props: PluginQuestionEditorProps, onChange: () => void): ConfidenceSlider {
+/** LearnHarness's own confidence picker, controlled by the card's draft; it rests at 50%. */
+function mountConfidence(ui: Ui, root: HTMLElement, props: PluginQuestionEditorProps, onChange: () => void): ConfidencePicker {
   if (props.contractVersion < CARD_CONTRACT_VERSION) {
-    return { value: () => null, apply: () => undefined, step: () => false, focus: () => false, owns: () => false };
+    return { value: () => null, apply: () => undefined, step: () => false, focus: () => false, owns: () => false, dispose: () => undefined };
   }
-  const doc = root.ownerDocument;
-  const row = doc.createElement("div");
-  row.className = "rederive-confidence";
-  const caption = doc.createElement("span");
-  caption.className = "rederive-confidence-label";
-  caption.textContent = "Confidence";
-  const track = doc.createElement("div");
-  track.className = "rederive-confidence-track";
-  const rail = doc.createElement("div");
-  rail.className = "rederive-confidence-rail";
-  rail.setAttribute("aria-hidden", "true");
-  const input = doc.createElement("input");
-  input.type = "range";
-  input.min = "0";
-  input.max = "100";
-  input.step = "1";
-  input.setAttribute("aria-label", "Confidence — the probability your answer holds up");
-  input.title = "The probability your answer holds up — 50% is a coin flip. Adjust with ←/→.";
-  track.append(rail, input);
-  const shown = doc.createElement("span");
-  shown.className = "rederive-confidence-value";
-  row.append(caption, track, shown);
-  root.append(row);
+  const slot = root.ownerDocument.createElement("div");
+  root.append(slot);
   let current: Confidence = DEFAULT_CONFIDENCE;
   let active = props.active;
-  const show = () => {
-    input.value = String(current);
-    input.style.color = CONFIDENCE_COLORS[CONFIDENCE_STOPS.indexOf(current)] ?? "";
-    Object.assign(rail.style, confidenceRailStyle(current));
-    shown.textContent = `${current}%`;
-    input.setAttribute("aria-valuetext", `${current} percent`);
-  };
   const set = (next: Confidence) => {
     const moved = next !== current;
     current = next;
-    show();
+    widget.update({ value: next });
     if (moved) onChange();
     return moved;
   };
-  // Arrow keys come through listenForArrows: a step-1 range would move 50 → 51 and snap back.
-  input.addEventListener("input", () => set(snapConfidence(Number(input.value))));
-  show();
+  const widget = ui.mountConfidencePicker(
+    slot,
+    {
+      label: "Confidence",
+      value: current,
+      onChange: (next) => {
+        if (active) set(next);
+      },
+      disabled: !active,
+    },
+    { signal: props.signal },
+  );
   return {
     value: () => current,
     apply: (value, nextActive) => {
       active = nextActive;
       current = value ?? current;
-      input.disabled = !nextActive;
-      show();
+      widget.update({ value: current, disabled: !nextActive });
     },
     step: (delta) => active && set(stepConfidence(current, delta)),
     focus: () => {
-      if (input.disabled) return false;
-      input.focus();
+      if (!active) return false;
+      widget.focus();
       return true;
     },
-    owns: (target) => target === input,
+    owns: (target) => target instanceof Node && slot.contains(target),
+    dispose: () => widget.dispose(),
   };
 }
 
@@ -206,7 +180,7 @@ function mountChoiceEditor(ui: Ui, container: HTMLElement, payload: DesignPayloa
   const widgets: { dispose(): void }[] = [];
   const publish = (choice: string) => {
     if (disposed || !active) return;
-    const confidence = slider.value();
+    const confidence = picker.value();
     props.onChange({ status: "ready", value: confidence === null ? { choice } : { choice, confidence } });
   };
   const inputs = (payload.options ?? []).map((option) => {
@@ -227,13 +201,13 @@ function mountChoiceEditor(ui: Ui, container: HTMLElement, payload: DesignPayloa
     });
     return input;
   });
-  // Moving the slider before picking keeps the value for the pick.
-  const slider = mountConfidence(root, props, () => {
+  // Moving the picker before picking keeps the value for the pick.
+  const picker = mountConfidence(ui, root, props, () => {
     const picked = inputs.find((i) => i.checked);
     if (picked) publish(picked.value);
   });
   // As in the native quiz, ← / → move the confidence; ↑ / ↓ still pick.
-  const stopArrows = listenForArrows(root, slider, props.signal);
+  const stopArrows = listenForArrows(root, picker, props.signal);
   // The reasoning goes in the host thinking box (showThinking on the pick card), which
   // also takes dictation, so this editor has no box of its own.
   const apply = (state: PluginQuestionAnswerState, nextActive: boolean) => {
@@ -243,23 +217,24 @@ function mountChoiceEditor(ui: Ui, container: HTMLElement, payload: DesignPayloa
       input.checked = input.value === draft.choice;
       input.disabled = !nextActive;
     }
-    slider.apply(draft.confidence ?? null, nextActive);
+    picker.apply(draft.confidence ?? null, nextActive);
   };
   apply(props.answer, props.active);
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
     focus: () => (inputs.find((i) => i.checked) ?? inputs[0])?.focus(),
-    handleKeyDown: (key) => (key === "Tab" ? tabToSlider(slider, root) : "pass"),
+    handleKeyDown: (key) => (key === "Tab" ? tabToPicker(picker, root) : "pass"),
     dispose: () => {
       disposed = true;
       stopArrows();
+      picker.dispose();
       for (const w of widgets) w.dispose();
       root.remove();
     },
   };
 }
 
-function mountDesignEditor(container: HTMLElement, props: PluginQuestionEditorProps): PluginQuestionEditorHandle {
+function mountDesignEditor(ui: Ui, container: HTMLElement, props: PluginQuestionEditorProps): PluginQuestionEditorHandle {
   const root = cardRoot(container);
   const box = textBox(container.ownerDocument, "Your design", "Describe your design…");
   box.maxLength = MAX_DESIGN_CHARS;
@@ -269,25 +244,25 @@ function mountDesignEditor(container: HTMLElement, props: PluginQuestionEditorPr
   const publish = () => {
     if (disposed || !active) return;
     const design = box.value;
-    const confidence = slider.value();
+    const confidence = picker.value();
     const value: Record<string, string | number> = confidence === null ? { design } : { design, confidence };
     props.onChange(design === "" ? { status: "empty" } : { status: design.trim() ? "ready" : "unready", value });
   };
   box.addEventListener("input", publish);
-  // Under the box; an empty box keeps the slider's value locally until there is text.
-  const slider = mountConfidence(root, props, publish);
-  const stopArrows = listenForArrows(root, slider, props.signal);
+  // Under the box; an empty box keeps the picker's value locally until there is text.
+  const picker = mountConfidence(ui, root, props, publish);
+  const stopArrows = listenForArrows(root, picker, props.signal);
   const apply = (state: PluginQuestionAnswerState, nextActive: boolean) => {
     active = nextActive;
     const draft = readAnswer(state);
     setBox(box, draft.design ?? "", nextActive);
-    slider.apply(draft.confidence ?? null, nextActive);
+    picker.apply(draft.confidence ?? null, nextActive);
   };
   apply(props.answer, props.active);
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
     focus: () => box.focus(),
-    handleKeyDown: (key) => (key === "Tab" ? tabToSlider(slider, root) : "pass"),
+    handleKeyDown: (key) => (key === "Tab" ? tabToPicker(picker, root) : "pass"),
     appendTranscript: (text) => {
       if (disposed || !active) return;
       appendSpeech(box, text);
@@ -298,6 +273,7 @@ function mountDesignEditor(container: HTMLElement, props: PluginQuestionEditorPr
     dispose: () => {
       disposed = true;
       stopArrows();
+      picker.dispose();
       root.remove();
     },
   };
@@ -335,7 +311,7 @@ export function registerDesignCards(ctx: PluginFrontendContext): void {
     // A design card saved before the pick card existed may still carry options.
     mountAnswerEditor(container, props) {
       const payload = props.input.payload as unknown as DesignPayload;
-      return payload.options?.length ? mountChoiceEditor(ctx.ui, container, payload, props) : mountDesignEditor(container, props);
+      return payload.options?.length ? mountChoiceEditor(ctx.ui, container, payload, props) : mountDesignEditor(ctx.ui, container, props);
     },
     mountAnswered,
   });

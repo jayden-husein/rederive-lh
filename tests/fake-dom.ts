@@ -1,5 +1,5 @@
 // A stand-in DOM for the browser code's tests: only the element calls design-view.ts
-// and main.ts make. What a real browser adds (focus, maxLength while
+// and main.ts make. Focus is simplified here; what a real browser adds (maxLength while
 // typing, the capture order of key handlers) is checked in the app.
 
 type Listener = (event: unknown) => void;
@@ -40,13 +40,15 @@ export class FakeElement {
     return false;
   }
   setAttribute(): void {}
-  focus(): void {}
+  focus(): void {
+    if (!this.disabled) this.ownerDocument.activeElement = this;
+  }
   addEventListener(type: string, listener: Listener): void {
     this.listeners.set(type, [...(this.listeners.get(type) ?? []), listener]);
   }
   /** Run this element's own listeners for `type` (no bubbling). */
-  fire(type: string): void {
-    for (const listener of this.listeners.get(type) ?? []) listener({ target: this });
+  fire(type: string, event: unknown = { target: this }): void {
+    for (const listener of this.listeners.get(type) ?? []) listener(event);
   }
   /** This element and everything under it with that tag, in document order. */
   findAll(tagName: string): FakeElement[] {
@@ -55,6 +57,8 @@ export class FakeElement {
 }
 
 export class FakeDocument {
+  /** The focused element; focus() moves it here. */
+  activeElement: FakeElement | null = null;
   /** The window's keydown listeners. */
   readonly keydown: Listener[] = [];
   readonly defaultView = {
@@ -71,12 +75,14 @@ export class FakeDocument {
   /** Press a key with the focus on `target`; true when a listener claimed it. */
   press(key: string, target: FakeElement): boolean {
     let claimed = false;
+    let stopped = false;
     const event = {
       key, target, altKey: false, ctrlKey: false, metaKey: false, shiftKey: false, isComposing: false,
       preventDefault: () => { claimed = true; },
-      stopPropagation: () => undefined,
+      stopPropagation: () => { stopped = true; },
     };
     for (const listener of [...this.keydown]) listener(event);
+    if (!stopped) target.fire("keydown", event);
     return claimed;
   }
 }

@@ -8,7 +8,7 @@ import type {
   PluginQuestionEditorProps,
   PluginQuestionRenderer,
 } from "learnharness-plugin-api";
-import { DESIGN_QUESTION, MAX_DESIGN_CHARS, PICK_QUESTION } from "../src/design-card.ts";
+import { DESIGN_QUESTION, MAX_DESIGN_CHARS, PICK_QUESTION, stepConfidence, type Confidence } from "../src/design-card.ts";
 import { registerDesignCards } from "../src/design-view.ts";
 import { FakeDocument, type FakeElement } from "./fake-dom.ts";
 
@@ -17,25 +17,65 @@ const OPTIONS = [
   { letter: "B", text: "a table per word" },
 ];
 
+interface FakePicker {
+  input: FakeElement;
+  props: { label: string; value: Confidence; onChange: (value: Confidence) => void; disabled?: boolean };
+  updates: { value?: Confidence; disabled?: boolean }[];
+  focuses: number;
+  disposed: number;
+}
+
 /** Both card renderers, with host widgets that only record what they were given. */
 function cards() {
   const renderers = new Map<string, PluginQuestionRenderer>();
   const markdown: string[] = [];
   const badges: { text: string; color?: string }[] = [];
+  const pickers: FakePicker[] = [];
   const widget = { update: () => undefined, dispose: () => undefined };
   registerDesignCards({
     registerQuestionRenderer: (r: PluginQuestionRenderer) => renderers.set(r.id, r),
     ui: {
       mountMarkdown: (_slot: unknown, props: { text: string }) => (markdown.push(props.text), widget),
       mountBadge: (_slot: unknown, props: { text: string; color?: string }) => (badges.push(props), widget),
+      mountConfidencePicker: (slot: unknown, props: FakePicker["props"]) => {
+        const slotElement = slot as FakeElement;
+        const input = slotElement.ownerDocument.createElement("input");
+        input.type = "range";
+        input.disabled = !!props.disabled;
+        const record: FakePicker = { input, props: { ...props }, updates: [], focuses: 0, disposed: 0 };
+        // The host picker advances on focused arrows unless the card claims the key first.
+        input.addEventListener("keydown", (event: unknown) => {
+          const { key } = event as { key: string };
+          if (record.props.disabled || (key !== "ArrowLeft" && key !== "ArrowRight")) return;
+          const next = stepConfidence(record.props.value, key === "ArrowRight" ? 1 : -1);
+          if (next !== record.props.value) record.props.onChange(next);
+        });
+        slotElement.append(input);
+        pickers.push(record);
+        return {
+          update: (patch: Partial<FakePicker["props"]>) => {
+            record.updates.push(patch);
+            Object.assign(record.props, patch);
+            input.disabled = !!record.props.disabled;
+          },
+          focus: () => {
+            record.focuses += 1;
+            input.focus();
+          },
+          dispose: () => {
+            record.disposed += 1;
+          },
+        };
+      },
     },
   } as unknown as PluginFrontendContext);
-  return { renderers, markdown, badges };
+  return { renderers, markdown, badges, pickers };
 }
 
 /** Mount a card's answer editor: the design card's, or with `options` the pick card's. */
 function mountEditor(contractVersion: number, options?: typeof OPTIONS) {
-  const renderer = cards().renderers.get(options ? PICK_QUESTION.typeId : DESIGN_QUESTION.typeId)!;
+  const { renderers, pickers } = cards();
+  const renderer = renderers.get(options ? PICK_QUESTION.typeId : DESIGN_QUESTION.typeId)!;
   const doc = new FakeDocument();
   const container = doc.createElement("div");
   const states: PluginQuestionAnswerState[] = [];
@@ -60,11 +100,15 @@ function mountEditor(contractVersion: number, options?: typeof OPTIONS) {
     radios[index]!.fire("change");
   };
   const press = (key: string, target: FakeElement = box ?? radios[0]!) => doc.press(key, target);
-  return { doc, box: box!, radios, states, handle, type, pick, press };
+  return { doc, box: box!, radios, states, handle, type, pick, press, pickers };
 }
 
-test("typing publishes ready, unready and empty, with the slider's resting 50%", () => {
-  const { states, type } = mountEditor(2);
+test("typing publishes ready, unready and empty, with the picker's resting 50%", () => {
+  const { states, type, pickers } = mountEditor(2);
+  assert.equal(pickers.length, 1, "the design card mounts the host picker");
+  assert.equal(pickers[0]!.props.label, "Confidence");
+  assert.equal(pickers[0]!.props.value, 50);
+  assert.equal(pickers[0]!.props.disabled, false);
   type("a queue of pages");
   assert.deepEqual(states.at(-1), { status: "ready", value: { design: "a queue of pages", confidence: 50 } });
   type("   ");
@@ -86,12 +130,48 @@ test("← and → move the confidence one stop, only for keys pressed inside the
   assert.deepEqual(states.at(-1), { status: "ready", value: { design: "a queue", confidence: 70 } });
 });
 
-test("a version 1 card has no slider: the arrow keys stay with the text box and the answer has no confidence", () => {
-  const { states, type, press } = mountEditor(1);
+test("one key press moves one stop even when the host picker has focus", () => {
+  const { states, type, press, pickers } = mountEditor(2);
+  type("a queue");
+  assert.equal(press("ArrowLeft", pickers[0]!.input), true);
+  assert.deepEqual(states.at(-1), { status: "ready", value: { design: "a queue", confidence: 30 } });
+  press("ArrowRight", pickers[0]!.input);
+  assert.deepEqual(states.at(-1), { status: "ready", value: { design: "a queue", confidence: 50 } });
+});
+
+test("a version 1 card has no picker: Tab and arrows stay with the text box and the answer has no confidence", () => {
+  const { box, handle, states, type, press, pickers } = mountEditor(1);
+  assert.equal(pickers.length, 0);
+  box.focus();
+  assert.equal(handle.handleKeyDown!("Tab"), "pass");
   type("a queue");
   assert.equal(press("ArrowLeft"), false);
   assert.equal(press("ArrowRight"), false);
   assert.deepEqual(states.at(-1), { status: "ready", value: { design: "a queue" } });
+});
+
+test("Tab moves from the answer to the picker and passes on from the picker", () => {
+  const { doc, box, handle, pickers, type, press } = mountEditor(2);
+  box.focus();
+  assert.equal(handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(doc.activeElement, pickers[0]!.input);
+  assert.equal(pickers[0]!.focuses, 1);
+  assert.equal(handle.handleKeyDown!("Tab"), "pass");
+  type("a queue");
+  assert.equal(press("ArrowLeft", pickers[0]!.input), true);
+  assert.equal(doc.activeElement, pickers[0]!.input, "the picker keeps focus while stepping");
+});
+
+test("a confidence set on the host picker before typing is kept for the answer", () => {
+  const { states, type, pickers, handle } = mountEditor(2);
+  pickers[0]!.props.onChange(90);
+  assert.equal(pickers[0]!.props.value, 90);
+  assert.equal(pickers[0]!.updates.some((u) => u.value === 90), true);
+  // The host sends its saved empty answer back before any text is typed.
+  handle.update({ answer: { status: "empty" }, active: true });
+  assert.equal(pickers[0]!.props.value, 90);
+  type("a queue");
+  assert.deepEqual(states.at(-1), { status: "ready", value: { design: "a queue", confidence: 90 } });
 });
 
 test("dictation is appended with a space and stops at the answer's length cap", () => {
@@ -107,31 +187,67 @@ test("dictation is appended with a space and stops at the answer's length cap", 
 });
 
 test("a disposed editor stops listening for keys and publishes nothing more", () => {
-  const { doc, states, handle, type, press } = mountEditor(2);
+  const { doc, states, handle, type, press, pickers } = mountEditor(2);
   type("a queue");
   const before = states.length;
   handle.dispose();
   assert.equal(doc.keydown.length, 0);
+  assert.equal(pickers[0]!.disposed, 1);
   assert.equal(press("ArrowLeft"), false);
   type("more");
   assert.equal(states.length, before);
 });
 
-test("the pick card publishes the letter; a slider moved before the pick is kept for it", () => {
-  const { radios, states, pick, press } = mountEditor(2, OPTIONS);
-  assert.equal(radios.length, 2);
-  assert.equal(press("ArrowRight"), true);
-  assert.equal(states.length, 0, "nothing to publish before a pick");
-  pick(1);
-  assert.deepEqual(states.at(-1), { status: "ready", value: { choice: "B", confidence: 70 } });
-  press("ArrowLeft");
-  assert.deepEqual(states.at(-1), { status: "ready", value: { choice: "B", confidence: 50 } });
+test("Tab on the pick card moves from the options to the picker and passes on from the picker", () => {
+  const { doc, radios, handle, pickers } = mountEditor(2, OPTIONS);
+  radios[1]!.focus();
+  assert.equal(handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(doc.activeElement, pickers[0]!.input);
+  assert.equal(pickers[0]!.focuses, 1);
+  assert.equal(handle.handleKeyDown!("Tab"), "pass");
 });
 
-test("the pick card shows a saved answer, and locks once it is no longer active", () => {
-  const { radios, states, handle, pick } = mountEditor(2, OPTIONS);
+test("a disposed pick card removes its key listener and disposes its picker", () => {
+  const { doc, radios, states, handle, pickers, press } = mountEditor(2, OPTIONS);
+  handle.dispose();
+  assert.equal(doc.keydown.length, 0);
+  assert.equal(pickers[0]!.disposed, 1);
+  assert.equal(press("ArrowLeft", radios[0]!), false);
+  assert.equal(states.length, 0);
+});
+
+test("the pick card publishes the letter; a confidence set on the picker before the pick is kept for it", () => {
+  const { radios, states, pick, press, pickers } = mountEditor(2, OPTIONS);
+  assert.equal(radios.length, 2);
+  assert.equal(pickers.length, 1, "the pick card mounts the host picker");
+  pickers[0]!.props.onChange(90);
+  assert.equal(states.length, 0, "nothing to publish before a pick");
+  pick(1);
+  assert.deepEqual(states.at(-1), { status: "ready", value: { choice: "B", confidence: 90 } });
+  assert.equal(press("ArrowLeft"), true);
+  assert.deepEqual(states.at(-1), { status: "ready", value: { choice: "B", confidence: 70 } });
+  assert.equal(press("ArrowRight", pickers[0]!.input), true);
+  assert.deepEqual(states.at(-1), { status: "ready", value: { choice: "B", confidence: 90 } });
+});
+
+test("the pick card shows a saved answer, and locks the picker once it is no longer active", () => {
+  const { doc, radios, states, handle, pick, pickers, press } = mountEditor(2, OPTIONS);
+  radios[0]!.focus();
   handle.update({ answer: { status: "ready", value: { choice: "A", confidence: 90 } }, active: false });
   assert.deepEqual(radios.map((r) => [r.checked, r.disabled]), [[true, true], [false, true]]);
+  assert.equal(pickers[0]!.props.disabled, true);
+  assert.equal(pickers[0]!.props.value, 90);
+  const updates = pickers[0]!.updates.length;
+  press("ArrowLeft", pickers[0]!.input);
+  assert.equal(pickers[0]!.props.value, 90);
+  press("ArrowRight", pickers[0]!.input);
+  assert.equal(pickers[0]!.props.value, 90);
+  pickers[0]!.props.onChange(30);
+  assert.equal(pickers[0]!.props.value, 90);
+  assert.equal(pickers[0]!.updates.length, updates);
+  assert.equal(handle.handleKeyDown!("Tab"), "pass");
+  assert.equal(pickers[0]!.focuses, 0);
+  assert.equal(doc.activeElement, radios[0]);
   pick(1);
   assert.equal(states.length, 0);
 });

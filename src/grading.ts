@@ -44,13 +44,13 @@ export const PickPayloadSchema = Type.Object(
   { additionalProperties: false },
 );
 
-/** One of the slider's stops. Spelled out so the static type is the stops, not `undefined`. */
+/** One of the confidence picker's stops. Spelled out so the static type is the stops, not `undefined`. */
 export function confidenceSchema(options: { description?: string } = {}) {
   const [s0, s1, s2, s3, s4, s5] = CONFIDENCE_STOPS;
   return Type.Union([Type.Literal(s0), Type.Literal(s1), Type.Literal(s2), Type.Literal(s3), Type.Literal(s4), Type.Literal(s5)], options);
 }
 
-/** The learner's slider: how sure they are their answer holds up. The grader never sees it. */
+/** The learner's confidence: how sure they are their answer holds up. The grader never sees it. */
 const ConfidenceField = Type.Optional(confidenceSchema());
 
 export const DesignAnswerSchema = Type.Object(

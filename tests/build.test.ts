@@ -29,7 +29,8 @@ test("manifest matches the plugin id and package version", () => {
   assert.equal(manifest.apiVersion, 1);
   assert.equal(manifest.id, "rederive-lh");
   assert.equal(manifest.version, pkg.version);
-  assert.match(manifest.minAppVersion, /^\d+\.\d+\.\d+$/);
+  assert.equal(manifest.minAppVersion, "0.9.0");
+  assert.equal(manifest.icon, "book-open");
   assert.equal(manifest.main, "main.js");
   assert.equal(manifest.backend, "backend.cjs");
   assert.equal(manifest.styles, "styles.css");

@@ -3,8 +3,9 @@
   "id": "rederive-lh",
   "name": "Rederive",
   "version": "0.3.3",
-  "minAppVersion": "0.6.1",
+  "minAppVersion": "0.9.0",
   "description": "Learn a codebase by re-deriving its design decisions, with normal teaching when a concept is missing.",
+  "icon": "book-open",
   "main": "main.js",
   "backend": "backend.cjs",
   "styles": "styles.css"
