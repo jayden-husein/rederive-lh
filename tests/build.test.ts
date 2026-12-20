@@ -96,6 +96,7 @@ test("backend registers the worker, tools, instructions and frontend operations"
   assert.match(active()[0]!.text, /Pick the mode from the learner's words/);
   assert.deepEqual([...handlers.keys()].sort(), [
     "cancel-start",
+    "claim-panel-open",
     "clear-start",
     "dismiss-update-notice",
     "get-log",
