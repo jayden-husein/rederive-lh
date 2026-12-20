@@ -8,7 +8,7 @@ solve, one at a time, and lets you work out the design. Each answer is graded, a
 the tutor adds the next constraint until your design holds up or breaks. It never
 hands you the answer.
 
-![Demo: a design answer is typed, graded "Holds up so far", and the tutor adds the next constraint](docs/screenshots/demo.gif)
+![Demo: a design answer is typed and graded "Partly holds", the tutor adds the next constraint, and the panel beside the chat keeps both](docs/screenshots/demo.gif)
 
 It brings the method of [rederive](https://github.com/EricJujianZou/rederive), a
 Claude Code skill by Eric Zou, into LearnHarness.
@@ -40,7 +40,7 @@ Claude Code skill by Eric Zou, into LearnHarness.
 3. **You design.** The tutor poses the bare problem, as if the code did not
    exist. You answer on a card and say how sure you are.
 
-   ![A design card: the question, your answer and a confidence slider](docs/screenshots/design-card.png)
+   ![A design card: the question, your answer and how sure you are](docs/screenshots/design-card.png)
 
 4. **Your answer is graded.** *Holds up*, *Partly* or *Breaks*, with the
    constraint it fails. Then the tutor adds the next constraint.
@@ -65,12 +65,16 @@ Claude Code skill by Eric Zou, into LearnHarness.
   teaches that concept, checks it with a quiz, and returns to the same problem.
 - **Group projects.** Say which folders you wrote. Your parts come first ("how
   does your code handle this, and why?"); your partners' parts are derived cold.
-- **A log you can keep.** In rederive's `log.md` format. The **Rederive panel**,
-  opened by the **Rederive panel** button in the top bar, lists the finished and
-  skipped problem titles, and **Open full log** shows the notes and where the log is
-  saved.
+- **A panel beside the chat.** It shows the current problem, the constraints so far,
+  your attempts with their verdicts, and the problems you finished or skipped. It
+  never shows what's coming or how much is left. It opens by itself with the first
+  card in a chat; after that, use the **Rederive panel** button in the top bar.
+- **A log you can keep.** In rederive's `log.md` format. **Open full log** in the
+  panel shows your notes and where the log is saved.
 - **Your knowledge graph grows.** Derived decisions end up in the tutor's prose,
   which LearnHarness extracts like any other lesson.
+
+<img src="docs/screenshots/panel.png" width="360" alt="The Rederive panel: the current problem, two constraints, and an attempt graded &quot;Partly holds&quot;">
 
 ## Modes
 
@@ -238,8 +242,8 @@ runs the typechecker and the tests (also run by the pre-commit hook).
 | `render-diagrams -- latest` | Renders a chat's Mermaid diagrams to check them in a browser. |
 
 `src\backend.ts` registers the instructions, tools, map worker and grader.
-`src\main.ts` registers the settings, top-bar actions, tool renderers and the
-design cards. The scripts that read chats (`transcript`, `leak-check`,
+`src\main.ts` registers the settings, top-bar actions, tool renderers, design
+cards and the side panel. The scripts that read chats (`transcript`, `leak-check`,
 `render-diagrams`, `routing-report`) only read LearnHarness's learning data.
 
 Releases are made by following [docs/releasing.md](docs/releasing.md).

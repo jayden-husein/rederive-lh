@@ -2,7 +2,7 @@
   "apiVersion": 1,
   "id": "rederive-lh",
   "name": "Rederive",
-  "version": "0.3.3",
+  "version": "0.4.0",
   "minAppVersion": "0.9.0",
   "description": "Learn a codebase by re-deriving its design decisions, with normal teaching when a concept is missing.",
   "icon": "book-open",
