@@ -41,6 +41,15 @@ export class FakeElement {
     if (nodes.length === 0) this.scrollTop = 0;
     this.append(...nodes);
   }
+  insertBefore(node: FakeElement, reference: FakeElement | null): void {
+    const at = reference ? this.children.indexOf(reference) : -1;
+    if (at === -1) {
+      this.append(node);
+      return;
+    }
+    node.parent = this;
+    this.children.splice(at, 0, node);
+  }
   contains(node: FakeElement | null): boolean {
     for (let n = node; n; n = n.parent) if (n === this) return true;
     return false;

@@ -1,6 +1,12 @@
-// The Rederive side panel: the current problem, the constraints given so far and the
-// learner's attempts. All text is plain text, styled with host theme tokens in one column.
-import type { PluginFrontendContext, PluginSidePanelContext } from "learnharness-plugin-api";
+// The Rederive side panel: the current problem, the constraints given so far, the
+// learner's attempts, finished and skipped problems, and the log dialog button. All text
+// is plain text, styled with host theme tokens in one column.
+import type {
+  PluginButtonProps,
+  PluginFrontendContext,
+  PluginSidePanelContext,
+  PluginWidgetHandle,
+} from "learnharness-plugin-api";
 import { TONE_COLORS } from "./design-view.ts";
 import {
   errorMessage,
@@ -8,6 +14,7 @@ import {
   OPERATIONS,
   PANEL_REFRESH_TOPIC,
   PANEL_TITLE,
+  type LogView,
   type PanelAttempt,
   type PanelView,
 } from "./names.ts";
@@ -42,6 +49,17 @@ function section(doc: Document, heading: string): HTMLElement {
   return s;
 }
 
+function textList(doc: Document, items: string[]): HTMLUListElement {
+  const list = doc.createElement("ul");
+  list.className = "rederive-panel-list";
+  for (const item of items) {
+    const li = doc.createElement("li");
+    li.textContent = item;
+    list.append(li);
+  }
+  return list;
+}
+
 function attemptButton(doc: Document, attempt: PanelAttempt, state: RenderState): HTMLButtonElement {
   const button = doc.createElement("button");
   button.type = "button";
@@ -72,15 +90,19 @@ function attemptButton(doc: Document, attempt: PanelAttempt, state: RenderState)
   return button;
 }
 
-function renderView(container: HTMLElement, view: PanelView, state: RenderState): void {
-  const doc = container.ownerDocument;
+function renderView(
+  content: HTMLElement,
+  view: PanelView,
+  state: RenderState,
+  setLogButton: (visible: boolean) => void,
+): void {
+  const doc = content.ownerDocument;
   const focusedId = [...state.buttons].find(([, button]) => button === doc.activeElement)?.[0] ?? null;
-  const root = panelRoot(container);
   state.buttons.clear();
 
   if (view.repoName === null) {
-    root.append(muted(doc, NO_REPO_MESSAGE));
-    container.replaceChildren(root);
+    content.replaceChildren(muted(doc, NO_REPO_MESSAGE));
+    setLogButton(false);
     return;
   }
 
@@ -100,14 +122,7 @@ function renderView(container: HTMLElement, view: PanelView, state: RenderState)
   if (view.constraints.length === 0) {
     constraints.append(muted(doc, "No constraints yet."));
   } else {
-    const list = doc.createElement("ul");
-    list.className = "rederive-panel-list";
-    for (const constraint of view.constraints) {
-      const item = doc.createElement("li");
-      item.textContent = constraint;
-      list.append(item);
-    }
-    constraints.append(list);
+    constraints.append(textList(doc, view.constraints));
   }
 
   const attemptsSection = section(doc, "Your attempts");
@@ -123,15 +138,116 @@ function renderView(container: HTMLElement, view: PanelView, state: RenderState)
     }
     attemptsSection.append(list);
   }
-  root.append(current, constraints, attemptsSection);
-  container.replaceChildren(root);
+
+  const finished = section(doc, "Finished");
+  if (view.finished.length === 0) {
+    finished.append(muted(doc, "No finished problems yet."));
+  } else {
+    const list = doc.createElement("ul");
+    list.className = "rederive-panel-list";
+    for (const problem of view.finished) {
+      const item = doc.createElement("li");
+      item.textContent = problem.title;
+      if (problem.explained) {
+        const mark = doc.createElement("span");
+        mark.className = "rederive-panel-explained";
+        mark.textContent = " explained";
+        item.append(mark);
+      }
+      list.append(item);
+    }
+    finished.append(list);
+  }
+
+  const skipped = section(doc, "Skipped");
+  if (view.skipped.length === 0) {
+    skipped.append(muted(doc, "No skipped problems yet."));
+  } else {
+    skipped.append(textList(doc, view.skipped));
+  }
+
+  content.replaceChildren(current, constraints, attemptsSection, finished, skipped);
+  setLogButton(true);
   if (focusedId !== null) state.buttons.get(focusedId)?.focus({ preventScroll: true });
 }
 
-function renderError(container: HTMLElement, message: string): void {
-  const root = panelRoot(container);
-  root.append(muted(container.ownerDocument, message));
-  container.replaceChildren(root);
+function renderError(content: HTMLElement, message: string, setLogButton: (visible: boolean) => void): void {
+  content.replaceChildren(muted(content.ownerDocument, message));
+  setLogButton(false);
+}
+
+/** Read-only dialog with this chat's log: its path, a copy button and the text. */
+function openLogDialog(ctx: PluginFrontendContext, chatId: string): void {
+  const dialog = ctx.ui.openDialog(
+    {
+      title: "Rederive log",
+      content: (container, signal) => {
+        const doc = container.ownerDocument;
+        const heading = doc.createElement("h2");
+        heading.textContent = "Rederive log";
+        const where = doc.createElement("p");
+        // Long Windows paths have no spaces to break at. Small and muted, like a native caption.
+        where.style.cssText = "overflow-wrap:anywhere;font-size:0.875rem;color:var(--muted-foreground)";
+        const body = doc.createElement("pre");
+        // The dialog inherits the UI font (JetBrains Mono), which read as bold for a page of notes
+        // (in-app test, 2026-11-15): the log uses the prose font the chat's text uses.
+        // In its own box, set apart from the path above and the buttons below.
+        body.style.cssText =
+          "white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;margin:12px 0;font-weight:400;" +
+          "font-family:var(--font-prose);font-size:var(--lh-prose-size);line-height:var(--lh-prose-leading);" +
+          "padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--background)";
+        const buttons = doc.createElement("div");
+        buttons.style.cssText = "display:flex;gap:8px;justify-content:flex-end;margin-top:12px";
+        const copySlot = doc.createElement("div");
+        const closeSlot = doc.createElement("div");
+        buttons.append(copySlot, closeSlot);
+        container.append(heading, where, body, buttons);
+        where.textContent = "Loading…";
+        ctx.ui.mountButton(closeSlot, { label: "Close", onClick: () => dialog.dispose() }, { signal });
+
+        void ctx
+          .call<LogView>(OPERATIONS.getLog, { chatId })
+          .then((log) => {
+            if (signal.aborted) return;
+            if (!log.path) {
+              where.textContent = NO_REPO_MESSAGE;
+              return;
+            }
+            // textContent only: the log holds model-written notes, never rendered as HTML.
+            where.textContent = `${log.repoName}: ${log.path}`;
+            body.textContent = log.text.trim() || "Nothing logged yet.";
+            if (log.archived.length) {
+              const note = doc.createElement("p");
+              note.style.cssText = where.style.cssText;
+              note.textContent = `Logs from before a map rebuild sit in the same folder: ${log.archived.join(", ")}.`;
+              container.insertBefore(note, buttons);
+            }
+            const path = log.path;
+            const copy = ctx.ui.mountButton(
+              copySlot,
+              {
+                label: "Copy path",
+                variant: "ghost",
+                onClick: async () => {
+                  try {
+                    await navigator.clipboard.writeText(path);
+                    copy.update({ label: "Copied" });
+                  } catch {
+                    copy.update({ label: "Couldn't copy" });
+                  }
+                },
+              },
+              { signal },
+            );
+          })
+          .catch((error: unknown) => {
+            if (!signal.aborted) where.textContent = errorMessage(error);
+          });
+        return () => container.replaceChildren();
+      },
+    },
+    { signal: ctx.signal },
+  );
 }
 
 function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context: PluginSidePanelContext): () => void {
@@ -145,24 +261,51 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
   let requestId = 0;
   let rendered = false;
   let disposed = false;
+  let logButton: PluginWidgetHandle<PluginButtonProps> | null = null;
   const state: RenderState = { expanded: new Set(), buttons: new Map() };
+
+  const doc = container.ownerDocument;
+  const root = panelRoot(container);
+  const content = doc.createElement("div");
+  content.className = "rederive-panel-content";
+  const footer = doc.createElement("div");
+  footer.className = "rederive-panel-footer";
+  footer.style.display = "none";
+  const buttonSlot = doc.createElement("div");
+  footer.append(buttonSlot);
+  root.append(content, footer);
+  container.replaceChildren(root);
+
+  const setLogButton = (visible: boolean) => {
+    if (visible && logButton === null) {
+      footer.style.display = "";
+      logButton = ctx.ui.mountButton(
+        buttonSlot,
+        { label: "Open full log", onClick: () => openLogDialog(ctx, chatId) },
+        { signal },
+      );
+    } else if (!visible && logButton !== null) {
+      logButton.dispose();
+      logButton = null;
+      buttonSlot.replaceChildren();
+      footer.style.display = "none";
+    }
+  };
 
   const refresh = async () => {
     const id = ++requestId;
     try {
       const view = await ctx.call<PanelView>(OPERATIONS.getPanel, { chatId });
       if (signal.aborted || disposed || id !== requestId) return;
-      renderView(container, view, state);
+      renderView(content, view, state, setLogButton);
       rendered = true;
     } catch (error) {
       if (signal.aborted || disposed || id !== requestId) return;
-      if (!rendered) renderError(container, errorMessage(error));
+      if (!rendered) renderError(content, errorMessage(error), setLogButton);
     }
   };
 
-  const loading = panelRoot(container);
-  loading.append(muted(container.ownerDocument, "Loading…"));
-  container.replaceChildren(loading);
+  content.replaceChildren(muted(doc, "Loading…"));
   const offEvent = ctx.onAppEvent((event) => {
     if (event.type === "record-changed" || event.type === "turn-started" || event.type === "turn-settled") {
       if (event.chatId === chatId) void refresh();
@@ -181,6 +324,8 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
     offEvent();
     offNotification();
     offResync();
+    logButton?.dispose();
+    logButton = null;
     containerCleanup();
   };
 }

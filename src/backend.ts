@@ -209,22 +209,24 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
     return null;
   });
 
-  // "Show rederive log": this chat's log, read-only. Adopting a finished map first means
-  // a rebuild's carried-over log shows up even before the agent asks for a problem.
+  // Log dialog: this chat's log, read-only. Adopting a finished map first means a rebuild's
+  // carried-over log shows up even before the agent asks for a problem.
   ctx.handle(OPERATIONS.getLog, async (input): Promise<LogView> => {
     const { repo } = await store.getChat(parseChatId(input));
     if (!repo) return { repoName: null, path: null, text: "", archived: [] };
     return { repoName: repo.name, ...(await maps.logView(repo.id)) };
   });
 
-  // The side panel: the current problem, constraints and attempts from the saved chat.
-  // Building maps and repos without a ready map show no problem; the result is built field by field.
+  // The side panel: the current problem, constraints, attempts and finished/skipped lists.
+  // Building maps and repos without a ready map show no problem or lists; the result is built field by field.
   ctx.handle(OPERATIONS.getPanel, async (input): Promise<PanelView> => {
     const chatId = parseChatId(input);
     const state = await store.getChat(chatId);
-    if (!state.repo) return { repoName: null, problem: null, constraints: [], attempts: [] };
+    if (!state.repo) return { repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] };
     const course = await maps.course(state.repo.id);
-    if (course.state !== "ready") return { repoName: state.repo.name, problem: null, constraints: [], attempts: [] };
-    return panelView(ctx.learning.getSession(chatId), course.map, state.repo.name, state.repoChangedAt);
+    if (course.state !== "ready") {
+      return { repoName: state.repo.name, problem: null, constraints: [], attempts: [], finished: [], skipped: [] };
+    }
+    return panelView(ctx.learning.getSession(chatId), course, state.repo.name, state.repoChangedAt);
   });
 }

@@ -16,9 +16,6 @@ export const TOOL_NAMES = {
   askPick: "rederive_ask_pick",
 } as const;
 
-/** The top-bar action that shows the log; the agent points the learner to it by name. */
-export const LOG_ACTION_NAME = "Show rederive log";
-
 /** The side panel's button, tab title and accessible name. */
 export const PANEL_TITLE = "Rederive panel";
 
@@ -107,9 +104,13 @@ export interface PanelView {
   constraints: string[];
   /** The current problem's attempts, newest first. */
   attempts: PanelAttempt[];
+  /** Finished problems in the order they were logged, with explained marks. */
+  finished: { title: string; explained: boolean }[];
+  /** Skipped problems in the order they were skipped, excluding the current problem. */
+  skipped: string[];
 }
 
-/** What the get-log operation returns to the "Show rederive log" dialog. */
+/** What the get-log operation returns to the log dialog. */
 export interface LogView {
   /** Null when this chat has no repo open. */
   repoName: string | null;

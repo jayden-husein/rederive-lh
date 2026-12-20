@@ -86,6 +86,12 @@ test("rederive starts without reading files or waiting for a plan go-ahead", () 
   assert.match(text, /minimal plan of two nodes.*No problem titles or counts\. It needs no go-ahead/);
 });
 
+test("the old log button is gone from the rules", () => {
+  for (const text of [modeRules("rederive"), modeRules("rederive", { partial: true }), modeRules("onboarding"), proberInstructions(base), teacherInstructions(base)]) {
+    assert.doesNotMatch(text, /Show rederive log/);
+  }
+});
+
 test("instructions name only real plugin tools", () => {
   const ours = new Set<string>(Object.values(TOOL_NAMES));
   for (const text of [proberInstructions(base), teacherInstructions(base), modeRules("rederive", { partial: true }), modeRules("onboarding", { partial: true })]) {
@@ -109,7 +115,7 @@ test("rederive rules keep rederive's core rules", () => {
     /Stuck on a concept instead.*repeat the same constraint/,
     /rederive_skip_problem/,
     /open it in the same turn/,
-    /Show rederive log/,
+    /in the Rederive panel, opened by the "Rederive panel" button in the top bar/,
     /one question/,
     /their ids \(D1, D2, \.\.\.\) to yourself/,
     /components or folders/,

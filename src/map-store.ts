@@ -84,6 +84,8 @@ export interface ReadyCourse {
   problems: CourseProblem[];
   /** Untouched problems first, then skipped ones; null once all are done. */
   next: CourseProblem | null;
+  /** The log read for this course: finished and skipped order, and explained marks. */
+  progress: LogProgress;
 }
 
 /**
@@ -120,7 +122,7 @@ function courseFrom(map: StoredMap, progress: LogProgress, parts: Parts): ReadyC
   const plan = planProblems(map.decisions, parts);
   const picked = nextProblemIn(plan.map((p) => ({ ...p, id: p.decision.id })), progress);
   const next = picked ? problems.find((p) => p.decision.id === picked.id) ?? null : null;
-  return { state: "ready", map, problems, next };
+  return { state: "ready", map, problems, next, progress };
 }
 
 export class MapStore {
@@ -225,7 +227,7 @@ export class MapStore {
     });
   }
 
-  /** The log as the "Show rederive log" dialog shows it, after adopting a finished build. */
+  /** The log as the log dialog shows it, after adopting a finished build. */
   logView(repoId: string): Promise<LogContents> {
     return this.serialize(async () => {
       await this.adopt(repoId);

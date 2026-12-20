@@ -6,7 +6,7 @@
 // backend.ts registers the always-on texts again when settings change.
 import type { DefaultMode, Settings } from "./settings.ts";
 import type { Mode } from "./sessions.ts";
-import { LOG_ACTION_NAME, RESTART_NOTE_PREFIX, TOOL_NAMES as T } from "./names.ts";
+import { PANEL_TITLE, RESTART_NOTE_PREFIX, TOOL_NAMES as T } from "./names.ts";
 
 const ROUTING_QUESTION = `"Do you want to be able to work in this code, or to explain why it's designed this way?"`;
 
@@ -101,7 +101,7 @@ const REDERIVE_PROBLEMS = `Each problem:
 8. The decision stays hidden even when asked: add a constraint, or describe what the missing piece must do without naming it. When they ask to be shown ("show me", "just tell me", "show me a graph"), offer a sketch with the gap left in, or a skip (it comes back later). Never offer the finished design or the answer as an option on your own cards. Only if they still want the answer, explain it as normal teaching: then never say they rederived it, and log it with explained: true and what they did get in the notes.
 9. Polish: criticize their design until it holds up, then call ${T.logProblem}. Its result has the next problem: open it in the same turn.
 10. If they skip a problem without a design, call ${T.skipProblem}. It comes back after the others; its result has the next problem: open it in the same turn.
-11. When every problem is logged, or they stop, tell them their log is behind the "${LOG_ACTION_NAME}" button in the top bar, and suggest looking across it for a pattern.
+11. When every problem is logged, or they stop, tell them their log is in the Rederive panel, opened by the "${PANEL_TITLE}" button in the top bar, and suggest looking across it for a pattern.
 To start fresh, call ${T.buildMap} with rebuild: true (a new log begins). Add keepProgress: true only if they want a new map but their progress kept.
 
 Every message: pose the problem and ask how (stating the decision and asking why gives it away); keep upcoming problems, their count and their ids (D1, D2, ...) to yourself; name none of the repo's components or folders (no "the crawler and the indexer"); keep it short; one question.

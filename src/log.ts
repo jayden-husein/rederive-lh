@@ -53,29 +53,34 @@ export function formatSkipEntry(decision: Pick<Decision, "id" | "title">): strin
 }
 
 export interface LogProgress {
-  /** Problems with a full entry. */
+  /** Problems with a full entry, in log order. */
   done: Set<string>;
+  /** Finished problems whose entry has the fixed explained line. */
+  explained: Set<string>;
   /** Skipped and not done since, oldest skip first (a re-skip moves a problem to the back). */
   skipped: string[];
 }
 
 export function parseLog(logText: string): LogProgress {
+  const text = logText.replace(/\r\n?/g, "\n");
   const done = new Set<string>();
+  const explained = new Set<string>();
   const skipped: string[] = [];
-  const headings = [...logText.matchAll(/^## (D\d+)\. .*$/gm)];
+  const headings = [...text.matchAll(/^## (D\d+)\. .*$/gm)];
   headings.forEach((match, i) => {
     const id = match[1]!;
     const bodyStart = match.index + match[0].length;
-    const body = logText.slice(bodyStart, headings[i + 1]?.index ?? logText.length).trim();
+    const body = text.slice(bodyStart, headings[i + 1]?.index ?? text.length).trim();
     const at = skipped.indexOf(id);
     if (at !== -1) skipped.splice(at, 1);
     if (body === SKIPPED_BODY) {
       if (!done.has(id)) skipped.push(id);
     } else {
       done.add(id);
+      if (body.split("\n").some((line) => line === EXPLAINED_LINE)) explained.add(id);
     }
   });
-  return { done, skipped };
+  return { done, explained, skipped };
 }
 
 /**

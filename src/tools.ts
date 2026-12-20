@@ -27,7 +27,7 @@ import {
   type Ownership,
 } from "./repo.ts";
 import { modeRules } from "./instructions.ts";
-import { LOG_ACTION_NAME, TOOL_NAMES } from "./names.ts";
+import { PANEL_TITLE, TOOL_NAMES } from "./names.ts";
 import { MODES, type ChatState, type Mode, type RepoRecord, type SessionStore } from "./sessions.ts";
 
 export interface ToolDeps {
@@ -243,7 +243,7 @@ export interface StatusDetails {
 }
 
 const ALL_DONE =
-  `Every problem is logged. Tell the learner their log is behind the "${LOG_ACTION_NAME}" button in the top bar, ` +
+  `Every problem is logged. Tell the learner their log is in the Rederive panel, opened by the "${PANEL_TITLE}" button in the top bar, ` +
   "and suggest looking across it for a pattern.";
 
 const STATE_MARKS: Record<ProblemState, string> = { done: "[done]", skipped: "[skipped]", todo: "[to do]" };

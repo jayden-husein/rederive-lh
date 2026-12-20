@@ -1,6 +1,7 @@
-// Works out the panel's current problem, the constraints given so far and the learner's
-// attempts from the saved chat, the decision map and the session's repo-change time. The chat
-// record is untrusted input: an unexpected or missing field skips that card, never throws.
+// Works out the panel's current problem, the constraints given so far, the learner's
+// attempts and the course's finished and skipped lists from the saved chat, the course
+// and the session's repo-change time. The chat record is untrusted input: an unexpected
+// or missing field skips that card, never throws.
 import {
   DESIGN_QUESTION,
   PICK_QUESTION,
@@ -9,7 +10,7 @@ import {
   readGrade,
   type Confidence,
 } from "./design-card.ts";
-import type { StoredMap } from "./map.ts";
+import type { ReadyCourse } from "./map-store.ts";
 import { TOOL_NAMES, type PanelAttempt, type PanelView } from "./names.ts";
 
 const PLUGIN_ID = "rederive-lh";
@@ -92,9 +93,14 @@ function parseAnswer(card: Card, details: Record<string, unknown>): { text: stri
   return { text: answer.design, letter: null, confidence };
 }
 
-export function panelView(record: unknown, map: StoredMap, repoName: string, repoChangedAt: string | null): PanelView {
+export function panelView(record: unknown, course: ReadyCourse, repoName: string, repoChangedAt: string | null): PanelView {
+  const { map, progress } = course;
   const cutoff = cutoffMs(map.builtAt, repoChangedAt);
   const decisions = new Map(map.decisions.map((decision) => [decision.id, decision]));
+  const finished = [...progress.done].flatMap((id) => {
+    const decision = decisions.get(id);
+    return decision ? [{ title: decision.title, explained: progress.explained.has(id) }] : [];
+  });
   const chat = asRecord(record);
   const messages = chat && Array.isArray(chat.messages) ? chat.messages : [];
   let currentId: string | null = null;
@@ -158,7 +164,13 @@ export function panelView(record: unknown, map: StoredMap, repoName: string, rep
     }
   }
 
-  if (currentId === null) return { repoName, problem: null, constraints: [], attempts: [] };
+  const skipped = progress.skipped.flatMap((id) => {
+    if (id === currentId) return [];
+    const decision = decisions.get(id);
+    return decision ? [decision.title] : [];
+  });
+
+  if (currentId === null) return { repoName, problem: null, constraints: [], attempts: [], finished, skipped };
   const decision = decisions.get(currentId)!;
   const count = Math.min(constraintsUsed, decision.constraints.length);
   const constraints = decision.constraints.slice(0, count).map((constraint) => constraint.text);
@@ -181,5 +193,7 @@ export function panelView(record: unknown, map: StoredMap, repoName: string, rep
     problem: { title: decision.title, text: decision.problem },
     constraints,
     attempts,
+    finished,
+    skipped,
   };
 }
