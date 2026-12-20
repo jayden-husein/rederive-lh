@@ -6,7 +6,7 @@ import type { PluginBackendContext } from "learnharness-plugin-api";
 import { writeFileAtomic } from "./atomic.ts";
 import { proberInstructions, teacherInstructions } from "./instructions.ts";
 import { MapStore } from "./map-store.ts";
-import { MAX_SOURCE_CHARS, OPERATIONS, PANEL_REFRESH_TOPIC, type LogView, type PanelView, type PendingStart, type StartRederiveResult } from "./names.ts";
+import { emptyPanel, MAX_SOURCE_CHARS, OPERATIONS, PANEL_REFRESH_TOPIC, type LogView, type PanelView, type PendingStart, type StartRederiveResult } from "./names.ts";
 import { createDesignQuestionType, createPickQuestionType } from "./grading.ts";
 import { panelView } from "./panel.ts";
 import { SessionStore } from "./sessions.ts";
@@ -212,22 +212,22 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
     return null;
   });
 
-  // "Show rederive log": this chat's log, read-only. Adopting a finished map first means
-  // a rebuild's carried-over log shows up even before the agent asks for a problem.
+  // Log dialog: this chat's log, read-only. Adopting a finished map first means a rebuild's
+  // carried-over log shows up even before the agent asks for a problem.
   ctx.handle(OPERATIONS.getLog, async (input): Promise<LogView> => {
     const { repo } = await store.getChat(parseChatId(input));
     if (!repo) return { repoName: null, path: null, text: "", archived: [] };
     return { repoName: repo.name, ...(await maps.logView(repo.id)) };
   });
 
-  // The side panel: the current problem, constraints and attempts from the saved chat.
-  // Building maps and repos without a ready map show no problem; the result is built field by field.
+  // The side panel: the current problem, constraints, attempts and finished/skipped lists.
+  // Building maps and repos without a ready map show no problem or lists; the result is built field by field.
   ctx.handle(OPERATIONS.getPanel, async (input): Promise<PanelView> => {
     const chatId = parseChatId(input);
     const state = await store.getChat(chatId);
-    if (!state.repo) return { repoName: null, problem: null, constraints: [], attempts: [] };
+    if (!state.repo) return emptyPanel(null);
     const course = await maps.course(state.repo.id);
-    if (course.state !== "ready") return { repoName: state.repo.name, problem: null, constraints: [], attempts: [] };
-    return panelView(ctx.learning.getSession(chatId), course.map, state.repo.name, state.repoChangedAt);
+    if (course.state !== "ready") return emptyPanel(state.repo.name);
+    return panelView(ctx.learning.getSession(chatId), course, state.repo.name, state.repoChangedAt);
   });
 }

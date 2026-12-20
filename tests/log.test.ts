@@ -30,6 +30,43 @@ test("an explained problem gets a fixed line, and still counts as done", () => {
   assert.match(text, /\nhow: explained to them, not derived\n$/);
   assert.doesNotMatch(formatLogEntry({ id: "D2", title: "t" }, { ...entry, explained: false }), /how:/);
   assert.equal(parseLog(text).done.has("D2"), true);
+  assert.equal(parseLog(text).explained.has("D2"), true);
+});
+
+test("only a line equal to the fixed explained line marks a finished problem", () => {
+  const noted = formatLogEntry({ id: "D2", title: "t" }, { ...entry, didOk: "how: explained to them, not derived" });
+  assert.equal(parseLog(noted).explained.has("D2"), false);
+  const extra = formatLogEntry({ id: "D2", title: "t" }, entry).replace(
+    "did ok: naming\n",
+    "did ok: naming\nhow: explained to them, not derived extra\n",
+  );
+  assert.equal(parseLog(extra).explained.has("D2"), false);
+});
+
+test("logs from earlier versions and Windows line endings read the same way", () => {
+  const old = "## D2. Old problem\nstruggled with: s\nfound on their own: f\ndid well: w\ndid ok: o\n";
+  const oldProgress = parseLog(old);
+  assert.deepEqual([...oldProgress.done], ["D2"]);
+  assert.deepEqual([...oldProgress.explained], []);
+  assert.deepEqual(oldProgress.skipped, []);
+
+  const windows = [
+    "## D1. First problem",
+    "struggled with: s",
+    "found on their own: f",
+    "did well: w",
+    "did ok: o",
+    "how: explained to them, not derived",
+    "confidence: 90% on the last answer",
+    "",
+    "## D2. Second problem",
+    "skipped",
+    "",
+  ].join("\r\n");
+  const progress = parseLog(windows);
+  assert.deepEqual([...progress.done], ["D1"]);
+  assert.deepEqual([...progress.explained], ["D1"]);
+  assert.deepEqual(progress.skipped, ["D2"]);
 });
 
 test("a skip is one heading plus the word skipped", () => {

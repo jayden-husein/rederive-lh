@@ -14,13 +14,10 @@ import { sourceFromDraft } from "./draft.ts";
 import {
   DEFAULT_REPO_HAS_TOKEN,
   errorMessage,
-  LOG_ACTION_NAME,
   MAX_SOURCE_CHARS,
-  NO_REPO_MESSAGE,
   OPERATIONS,
   restartNote,
   withoutCredentials,
-  type LogView,
   type PendingStart,
   type StartRederiveResult,
 } from "./names.ts";
@@ -57,9 +54,6 @@ const MODE_OPTIONS: { value: DefaultMode; label: string }[] = [
 
 const ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6" cy="6" r="2"/><circle cx="6" cy="18" r="2"/><circle cx="18" cy="12" r="2"/><path d="M6 8v8M8 6h4a4 4 0 0 1 4 4"/></svg>';
-
-const LOG_ICON =
-  '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>';
 
 function registerCards(ctx: PluginFrontendContext): void {
   for (const toolName of RENDERED_TOOLS) {
@@ -324,94 +318,6 @@ function registerStartAction(ctx: PluginFrontendContext, settings: { current: Se
   ctx.placeAction({ id: "rederive-repo-top-bar", actionId: "rederive-repo", location: "top-bar", sessions: ["teaching"] });
 }
 
-/** Read-only dialog with this chat's log: its path, a copy button and the text. */
-function openLogDialog(ctx: PluginFrontendContext, chatId: string): void {
-  const dialog = ctx.ui.openDialog(
-    {
-      title: LOG_ACTION_NAME,
-      content: (container, signal) => {
-        const doc = container.ownerDocument;
-        const heading = doc.createElement("h2");
-        heading.textContent = "Rederive log";
-        const where = doc.createElement("p");
-        // Long Windows paths have no spaces to break at. Small and muted, like a native caption.
-        where.style.cssText = "overflow-wrap:anywhere;font-size:0.875rem;color:var(--muted-foreground)";
-        const body = doc.createElement("pre");
-        // The dialog inherits the UI font (JetBrains Mono), which read as bold for a page of notes
-        // (in-app test, 2026-11-15): the log uses the prose font the chat's text uses.
-        // In its own box, set apart from the path above and the buttons below.
-        body.style.cssText =
-          "white-space:pre-wrap;overflow-wrap:anywhere;max-height:55vh;overflow:auto;margin:12px 0;font-weight:400;" +
-          "font-family:var(--font-prose);font-size:var(--lh-prose-size);line-height:var(--lh-prose-leading);" +
-          "padding:12px 14px;border:1px solid var(--border);border-radius:8px;background:var(--background)";
-        const buttons = doc.createElement("div");
-        buttons.style.cssText = "display:flex;gap:8px;justify-content:flex-end;margin-top:12px";
-        const copySlot = doc.createElement("div");
-        const closeSlot = doc.createElement("div");
-        buttons.append(copySlot, closeSlot);
-        container.append(heading, where, body, buttons);
-        where.textContent = "Loading…";
-        ctx.ui.mountButton(closeSlot, { label: "Close", onClick: () => dialog.dispose() }, { signal });
-
-        void ctx
-          .call<LogView>(OPERATIONS.getLog, { chatId })
-          .then((log) => {
-            if (signal.aborted) return;
-            if (!log.path) {
-              where.textContent = NO_REPO_MESSAGE;
-              return;
-            }
-            // textContent only: the log holds model-written notes, never rendered as HTML.
-            where.textContent = `${log.repoName}: ${log.path}`;
-            body.textContent = log.text.trim() || "Nothing logged yet.";
-            if (log.archived.length) {
-              const note = doc.createElement("p");
-              note.style.cssText = where.style.cssText;
-              note.textContent = `Logs from before a map rebuild sit in the same folder: ${log.archived.join(", ")}.`;
-              container.insertBefore(note, buttons);
-            }
-            const path = log.path;
-            const copy = ctx.ui.mountButton(
-              copySlot,
-              {
-                label: "Copy path",
-                variant: "ghost",
-                onClick: async () => {
-                  try {
-                    await navigator.clipboard.writeText(path);
-                    copy.update({ label: "Copied" });
-                  } catch {
-                    copy.update({ label: "Couldn't copy" });
-                  }
-                },
-              },
-              { signal },
-            );
-          })
-          .catch((error: unknown) => {
-            if (!signal.aborted) where.textContent = errorMessage(error);
-          });
-        return () => container.replaceChildren();
-      },
-    },
-    { signal: ctx.signal },
-  );
-}
-
-function registerLogAction(ctx: PluginFrontendContext): void {
-  ctx.registerAction({
-    id: "rederive-log",
-    name: LOG_ACTION_NAME,
-    icon: LOG_ICON,
-    disabled: (context: PluginActionContext) => !("kind" in context) || context.kind !== "teaching",
-    run: (context) => {
-      if (!("kind" in context) || context.surface !== "session" || context.kind !== "teaching") return;
-      openLogDialog(ctx, context.sessionId);
-    },
-  });
-  ctx.placeAction({ id: "rederive-log-top-bar", actionId: "rederive-log", location: "top-bar", sessions: ["teaching"] });
-}
-
 /**
  * After "Rederive this repo", put a short visible note in front of the learner's next
  * message in that chat, so the agent can't miss the restart (a note in a tool description
@@ -445,7 +351,6 @@ export function activate(ctx: PluginFrontendContext): void {
   registerCards(ctx);
   registerSettingsPage(ctx, settings);
   registerStartAction(ctx, settings);
-  registerLogAction(ctx);
   const openPanel = registerPanel(ctx, ICON);
   registerDesignCards(ctx, openPanel);
   registerRestartNote(ctx);
