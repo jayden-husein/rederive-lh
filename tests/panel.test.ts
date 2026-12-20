@@ -386,6 +386,19 @@ test("finished lists every finished problem from the repo log, earlier chats inc
   assert.deepEqual(result.skipped, []);
 });
 
+test("log entries whose ids are not in the map are left out of both lists", async () => {
+  const log =
+    doneSection("D9", "Unknown done") + "\n" +
+    skipSection("D8", "Unknown skipped") + "\n" +
+    doneSection("D1", "Problem title one") + "\n" +
+    skipSection("D2", "Second title");
+  const { getPanel } = await setup({ log });
+  const result = await getPanel();
+  assert.deepEqual(result.finished, [{ title: "Problem title one", explained: false }]);
+  assert.deepEqual(result.skipped, ["Second title"]);
+  assert.equal(JSON.stringify(result).includes("Unknown"), false);
+});
+
 test("explained problems are marked, and notes that only contain the wording are not", async () => {
   const log =
     doneSection("D1", "Problem title one", ["how: explained to them, not derived"]) + "\n" +

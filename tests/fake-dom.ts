@@ -42,11 +42,12 @@ export class FakeElement {
     this.append(...nodes);
   }
   insertBefore(node: FakeElement, reference: FakeElement | null): void {
-    const at = reference ? this.children.indexOf(reference) : -1;
-    if (at === -1) {
+    if (reference === null) {
       this.append(node);
       return;
     }
+    const at = this.children.indexOf(reference);
+    if (at === -1) throw new Error("insertBefore: reference is not a child");
     node.parent = this;
     this.children.splice(at, 0, node);
   }

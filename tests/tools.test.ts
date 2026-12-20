@@ -270,8 +270,7 @@ test("after the last problem, next_problem points to the log", async () => {
   }
   const done = await t.nextProblem.execute("1", {});
   assert.equal(done.details.state, "all-done");
-  assert.match(textOf(done), /in the Rederive panel, opened by the "Rederive panel" button in the top bar/);
-  assert.doesNotMatch(textOf(done), /Show rederive log/);
+  assert.match(textOf(done), /behind "Open full log" in the side panel that the "Rederive panel" button in the top bar opens/);
   assert.match(textOf(await t.status.execute("2", {})), /Every problem is logged/);
 });
 

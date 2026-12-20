@@ -243,7 +243,7 @@ export interface StatusDetails {
 }
 
 const ALL_DONE =
-  `Every problem is logged. Tell the learner their log is in the Rederive panel, opened by the "${PANEL_TITLE}" button in the top bar, ` +
+  `Every problem is logged. Tell the learner their log is behind "Open full log" in the side panel that the "${PANEL_TITLE}" button in the top bar opens, ` +
   "and suggest looking across it for a pattern.";
 
 const STATE_MARKS: Record<ProblemState, string> = { done: "[done]", skipped: "[skipped]", todo: "[to do]" };

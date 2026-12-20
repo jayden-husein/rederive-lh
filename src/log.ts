@@ -62,22 +62,21 @@ export interface LogProgress {
 }
 
 export function parseLog(logText: string): LogProgress {
-  const text = logText.replace(/\r\n?/g, "\n");
   const done = new Set<string>();
   const explained = new Set<string>();
   const skipped: string[] = [];
-  const headings = [...text.matchAll(/^## (D\d+)\. .*$/gm)];
+  const headings = [...logText.matchAll(/^## (D\d+)\. .*$/gm)];
   headings.forEach((match, i) => {
     const id = match[1]!;
     const bodyStart = match.index + match[0].length;
-    const body = text.slice(bodyStart, headings[i + 1]?.index ?? text.length).trim();
+    const body = logText.slice(bodyStart, headings[i + 1]?.index ?? logText.length).trim();
     const at = skipped.indexOf(id);
     if (at !== -1) skipped.splice(at, 1);
     if (body === SKIPPED_BODY) {
       if (!done.has(id)) skipped.push(id);
     } else {
       done.add(id);
-      if (body.split("\n").some((line) => line === EXPLAINED_LINE)) explained.add(id);
+      if (body.split(/\r?\n/).some((line) => line === EXPLAINED_LINE)) explained.add(id);
     }
   });
   return { done, explained, skipped };

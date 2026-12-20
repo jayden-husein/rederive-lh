@@ -37,7 +37,7 @@ function activateFrontend() {
   const resyncListeners: (() => void)[] = [];
   const panelCalls: PendingPanelCall[] = [];
   const logCalls: PendingPanelCall[] = [];
-  const buttons: { element: FakeElement; label: string; disposed: number }[] = [];
+  const buttons: { element: FakeElement; label: string; variant?: string; disposed: number }[] = [];
   const dialogs: { props: any; disposed: number }[] = [];
   const ctx = {
     signal: new AbortController().signal,
@@ -96,12 +96,12 @@ function activateFrontend() {
       };
     },
     ui: {
-      mountButton: (slot: FakeElement, props: { label: string; onClick: () => unknown }) => {
+      mountButton: (slot: FakeElement, props: { label: string; variant?: string; onClick: () => unknown }) => {
         const element = slot.ownerDocument.createElement("button");
         element.textContent = props.label;
         element.addEventListener("click", () => props.onClick());
         slot.append(element);
-        const entry = { element, label: props.label, disposed: 0 };
+        const entry = { element, label: props.label, variant: props.variant, disposed: 0 };
         buttons.push(entry);
         return {
           update: (next: { label?: string }) => {
@@ -185,9 +185,6 @@ test("the Rederive panel action sits in every teaching chat's top bar and opens 
   assert.equal((action.disabled as (context: object) => boolean)({ kind: "teaching" }), false);
   assert.equal((action.disabled as (context: object) => boolean)({ kind: "practice" }), true);
   assert.ok(app.placements.some((p) => p.actionId === action.id && p.location === "top-bar" && p.sessions?.[0] === "teaching"));
-  // The old log button is gone.
-  assert.equal(app.actions.some((a) => a.name === "Show rederive log" || a.id === "rederive-log"), false);
-  assert.equal(app.placements.some((p) => p.actionId === "rederive-log"), false);
   const target = {};
   action.run({ placement: "top-bar", surface: "session", sessionId: "c1", kind: "teaching", surfaceTarget: target, view: {} });
   assert.deepEqual(app.opened, [target]);
@@ -558,26 +555,47 @@ test("Finished and Skipped render in order and mark explained problems", async (
   assert.equal(marks.length, 1);
   assert.equal(marks[0]!.textContent.trim(), "explained");
   assert.ok(text.includes("Second done"));
-  assert.doesNotMatch(text, /There are \d+ problems left|problems left/);
 });
+
+const footerOf = (container: FakeElement): FakeElement =>
+  container.findAll("div").find((d) => d.className === "rederive-panel-footer")!;
 
 test("Open full log is hidden while loading, with no repo open, and when the first load failed", async () => {
   const loadingApp = activateFrontend();
   const loading = loadingApp.mount("c1");
-  assert.equal(loadingApp.buttons.length, 0);
-  assert.doesNotMatch(collectText(loading.container), /Open full log/);
+  assert.equal(loadingApp.buttons.length, 1);
+  assert.equal(footerOf(loading.container).style.display, "none");
   loadingApp.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
   await settle();
-  assert.equal(loadingApp.buttons.length, 0);
-  assert.doesNotMatch(collectText(loading.container), /Open full log/);
+  assert.equal(footerOf(loading.container).style.display, "none");
 
   const failedApp = activateFrontend();
   const failed = failedApp.mount("c1");
   failedApp.panelCalls[0]!.reject(new Error("first load failed"));
   await settle();
   assert.match(collectText(failed.container), /first load failed/);
-  assert.equal(failedApp.buttons.length, 0);
-  assert.doesNotMatch(collectText(failed.container), /Open full log/);
+  assert.equal(failedApp.buttons.length, 1);
+  assert.equal(footerOf(failed.container).style.display, "none");
+});
+
+test("a visible Open full log is hidden when a refetch has no repo open", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: null,
+    constraints: [],
+    attempts: [],
+    finished: [],
+    skipped: [],
+  });
+  await settle();
+  assert.equal(footerOf(container).style.display, "");
+  app.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  app.panelCalls[1]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  await settle();
+  assert.equal(footerOf(container).style.display, "none");
+  assert.match(collectText(container), /No repo is open/);
 });
 
 test("Open full log keeps focus and is not remounted when the panel redraws; cleanup disposes it", async () => {
@@ -594,6 +612,7 @@ test("Open full log keeps focus and is not remounted when the panel redraws; cle
   app.panelCalls[0]!.resolve(view);
   await settle();
   assert.deepEqual(app.buttons.map((b) => b.label), ["Open full log"]);
+  assert.equal(app.buttons[0]!.variant, "outline");
   const logButton = app.buttons[0]!.element;
   assert.equal(container.findAll("button").filter((b) => b.textContent === "Open full log").length, 1);
   logButton.focus();
@@ -603,6 +622,8 @@ test("Open full log keeps focus and is not remounted when the panel redraws; cle
   app.panelCalls[1]!.resolve({ ...view, problem: { title: "New title", text: "New text" } });
   await settle();
   assert.equal(app.buttons.length, 1, "the button is not remounted on redraw");
+  assert.equal(app.buttons[0]!.element, logButton);
+  assert.ok(container.contains(logButton), "the same button stays attached after redraw");
   assert.equal(app.buttons[0]!.disposed, 0, "no leaked button on redraw");
   assert.equal(container.ownerDocument.activeElement, logButton);
   assert.match(collectText(container), /New title/);

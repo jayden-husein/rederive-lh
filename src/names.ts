@@ -110,6 +110,11 @@ export interface PanelView {
   skipped: string[];
 }
 
+/** A panel with nothing to show for `repoName`. */
+export function emptyPanel(repoName: string | null): PanelView {
+  return { repoName, problem: null, constraints: [], attempts: [], finished: [], skipped: [] };
+}
+
 /** What the get-log operation returns to the log dialog. */
 export interface LogView {
   /** Null when this chat has no repo open. */

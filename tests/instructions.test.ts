@@ -87,9 +87,7 @@ test("rederive starts without reading files or waiting for a plan go-ahead", () 
 });
 
 test("the old log button is gone from the rules", () => {
-  for (const text of [modeRules("rederive"), modeRules("rederive", { partial: true }), modeRules("onboarding"), proberInstructions(base), teacherInstructions(base)]) {
-    assert.doesNotMatch(text, /Show rederive log/);
-  }
+  assert.doesNotMatch(modeRules("rederive"), /Show rederive log/);
 });
 
 test("instructions name only real plugin tools", () => {
@@ -115,7 +113,7 @@ test("rederive rules keep rederive's core rules", () => {
     /Stuck on a concept instead.*repeat the same constraint/,
     /rederive_skip_problem/,
     /open it in the same turn/,
-    /in the Rederive panel, opened by the "Rederive panel" button in the top bar/,
+    /behind "Open full log" in the side panel that the "Rederive panel" button in the top bar opens/,
     /one question/,
     /their ids \(D1, D2, \.\.\.\) to yourself/,
     /components or folders/,

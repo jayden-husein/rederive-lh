@@ -66,8 +66,9 @@ Claude Code skill by Eric Zou, into LearnHarness.
 - **Group projects.** Say which folders you wrote. Your parts come first ("how
   does your code handle this, and why?"); your partners' parts are derived cold.
 - **A log you can keep.** In rederive's `log.md` format. The **Rederive panel**,
-  opened by the **Rederive panel** button in the top bar, lists it and shows where it
-  is saved.
+  opened by the **Rederive panel** button in the top bar, lists the finished and
+  skipped problem titles, and **Open full log** shows the notes and where the log is
+  saved.
 - **Your knowledge graph grows.** Derived decisions end up in the tutor's prose,
   which LearnHarness extracts like any other lesson.
 

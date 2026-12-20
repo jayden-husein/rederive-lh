@@ -1,12 +1,7 @@
 // The Rederive side panel: the current problem, the constraints given so far, the
 // learner's attempts, finished and skipped problems, and the log dialog button. All text
 // is plain text, styled with host theme tokens in one column.
-import type {
-  PluginButtonProps,
-  PluginFrontendContext,
-  PluginSidePanelContext,
-  PluginWidgetHandle,
-} from "learnharness-plugin-api";
+import type { PluginFrontendContext, PluginSidePanelContext } from "learnharness-plugin-api";
 import { TONE_COLORS } from "./design-view.ts";
 import {
   errorMessage,
@@ -90,19 +85,13 @@ function attemptButton(doc: Document, attempt: PanelAttempt, state: RenderState)
   return button;
 }
 
-function renderView(
-  content: HTMLElement,
-  view: PanelView,
-  state: RenderState,
-  setLogButton: (visible: boolean) => void,
-): void {
+function renderView(content: HTMLElement, view: PanelView, state: RenderState): void {
   const doc = content.ownerDocument;
   const focusedId = [...state.buttons].find(([, button]) => button === doc.activeElement)?.[0] ?? null;
   state.buttons.clear();
 
   if (view.repoName === null) {
     content.replaceChildren(muted(doc, NO_REPO_MESSAGE));
-    setLogButton(false);
     return;
   }
 
@@ -143,19 +132,14 @@ function renderView(
   if (view.finished.length === 0) {
     finished.append(muted(doc, "No finished problems yet."));
   } else {
-    const list = doc.createElement("ul");
-    list.className = "rederive-panel-list";
-    for (const problem of view.finished) {
-      const item = doc.createElement("li");
-      item.textContent = problem.title;
-      if (problem.explained) {
-        const mark = doc.createElement("span");
-        mark.className = "rederive-panel-explained";
-        mark.textContent = " explained";
-        item.append(mark);
-      }
-      list.append(item);
-    }
+    const list = textList(doc, view.finished.map((problem) => problem.title));
+    view.finished.forEach((problem, index) => {
+      if (!problem.explained) return;
+      const mark = doc.createElement("span");
+      mark.className = "rederive-panel-explained";
+      mark.textContent = " explained";
+      list.children[index]?.append(mark);
+    });
     finished.append(list);
   }
 
@@ -167,13 +151,11 @@ function renderView(
   }
 
   content.replaceChildren(current, constraints, attemptsSection, finished, skipped);
-  setLogButton(true);
   if (focusedId !== null) state.buttons.get(focusedId)?.focus({ preventScroll: true });
 }
 
-function renderError(content: HTMLElement, message: string, setLogButton: (visible: boolean) => void): void {
+function renderError(content: HTMLElement, message: string): void {
   content.replaceChildren(muted(content.ownerDocument, message));
-  setLogButton(false);
 }
 
 /** Read-only dialog with this chat's log: its path, a copy button and the text. */
@@ -261,7 +243,6 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
   let requestId = 0;
   let rendered = false;
   let disposed = false;
-  let logButton: PluginWidgetHandle<PluginButtonProps> | null = null;
   const state: RenderState = { expanded: new Set(), buttons: new Map() };
 
   const doc = container.ownerDocument;
@@ -271,37 +252,28 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
   const footer = doc.createElement("div");
   footer.className = "rederive-panel-footer";
   footer.style.display = "none";
-  const buttonSlot = doc.createElement("div");
-  footer.append(buttonSlot);
   root.append(content, footer);
   container.replaceChildren(root);
-
-  const setLogButton = (visible: boolean) => {
-    if (visible && logButton === null) {
-      footer.style.display = "";
-      logButton = ctx.ui.mountButton(
-        buttonSlot,
-        { label: "Open full log", onClick: () => openLogDialog(ctx, chatId) },
-        { signal },
-      );
-    } else if (!visible && logButton !== null) {
-      logButton.dispose();
-      logButton = null;
-      buttonSlot.replaceChildren();
-      footer.style.display = "none";
-    }
-  };
+  const logButton = ctx.ui.mountButton(
+    footer,
+    { label: "Open full log", variant: "outline", onClick: () => openLogDialog(ctx, chatId) },
+    { signal },
+  );
 
   const refresh = async () => {
     const id = ++requestId;
     try {
       const view = await ctx.call<PanelView>(OPERATIONS.getPanel, { chatId });
       if (signal.aborted || disposed || id !== requestId) return;
-      renderView(content, view, state, setLogButton);
+      renderView(content, view, state);
+      footer.style.display = view.repoName === null ? "none" : "";
       rendered = true;
     } catch (error) {
       if (signal.aborted || disposed || id !== requestId) return;
-      if (!rendered) renderError(content, errorMessage(error), setLogButton);
+      if (!rendered) {
+        renderError(content, errorMessage(error));
+        footer.style.display = "none";
+      }
     }
   };
 
@@ -324,8 +296,7 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
     offEvent();
     offNotification();
     offResync();
-    logButton?.dispose();
-    logButton = null;
+    logButton.dispose();
     containerCleanup();
   };
 }

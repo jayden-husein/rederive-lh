@@ -11,7 +11,7 @@ import {
   type Confidence,
 } from "./design-card.ts";
 import type { ReadyCourse } from "./map-store.ts";
-import { TOOL_NAMES, type PanelAttempt, type PanelView } from "./names.ts";
+import { emptyPanel, TOOL_NAMES, type PanelAttempt, type PanelView } from "./names.ts";
 
 const PLUGIN_ID = "rederive-lh";
 
@@ -170,7 +170,7 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
     return decision ? [decision.title] : [];
   });
 
-  if (currentId === null) return { repoName, problem: null, constraints: [], attempts: [], finished, skipped };
+  if (currentId === null) return { ...emptyPanel(repoName), finished, skipped };
   const decision = decisions.get(currentId)!;
   const count = Math.min(constraintsUsed, decision.constraints.length);
   const constraints = decision.constraints.slice(0, count).map((constraint) => constraint.text);
