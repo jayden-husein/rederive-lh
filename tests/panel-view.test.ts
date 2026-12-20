@@ -163,7 +163,7 @@ test("with no repo open the panel says to use Rederive this repo first", async (
   const { container } = app.mount("c1");
   assert.equal(app.panelCalls.length, 1);
   assert.deepEqual(app.panelCalls[0]!.input, { chatId: "c1" });
-  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [] });
+  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [] });
   await settle();
   assert.ok(collectText(container).includes(NO_REPO));
 });
@@ -175,6 +175,7 @@ test("the panel shows the problem title, text and constraints as plain text", as
     repoName: "tiny",
     problem: { title: "<b>Title</b>", text: "<img src=x> Problem text" },
     constraints: ["<i>Constraint</i> one", "Constraint two"],
+    attempts: [],
   });
   await settle();
   const text = collectText(container);
@@ -189,21 +190,123 @@ test("the panel shows the problem title, text and constraints as plain text", as
   assert.equal(container.findAll("i").length, 0);
 });
 
-test("the panel says no problem running and no constraints yet when there are none", async () => {
+test("the panel says no problem running, no constraints yet and no attempts yet when there are none", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
-  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [] });
+  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [] });
   await settle();
   const text = collectText(container);
   assert.match(text, /No problem running/);
   assert.match(text, /No constraints yet\./);
+  assert.match(text, /Your attempts/);
+  assert.match(text, /No attempts yet\./);
+});
+
+test("attempts show the shared verdict wording and color, confidence, and pick letter and text", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: { title: "Title", text: "Text" },
+    constraints: ["Visible constraint"],
+    attempts: [
+      { id: "a2", text: "a table per word", letter: "B", confidence: 70, grade: { badge: "Holds up so far · 70% sure", tone: "good", detail: null } },
+      { id: "a1", text: "keep a list of pages", letter: null, confidence: 90, grade: { badge: "Breaks · 90% sure", tone: "bad", detail: "Breaks on: Visible constraint" } },
+    ],
+  });
+  await settle();
+  const text = collectText(container);
+  assert.ok(text.indexOf("a table per word") < text.indexOf("keep a list of pages"), "newest attempt renders first");
+  assert.match(text, /B\. a table per word/);
+  assert.match(text, /Holds up so far · 70% sure/);
+  assert.match(text, /Breaks · 90% sure/);
+  assert.match(text, /Breaks on: Visible constraint/);
+  const badges = container.findAll("span").filter((s) => s.className === "rederive-panel-badge");
+  assert.equal(badges.length, 2);
+  assert.equal(badges[0]!.style.color, "var(--color-green-500, #22c55e)");
+  assert.equal(badges[1]!.style.color, "var(--color-red-500, #ef4444)");
+});
+
+test("HTML-looking attempt text is shown as plain text with its line breaks", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  const answerText = "line one\n<img src=x> <b>bold</b>";
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: null,
+    constraints: [],
+    attempts: [{ id: "a1", text: answerText, letter: null, confidence: null, grade: { badge: "Not graded", tone: "none", detail: null } }],
+  });
+  await settle();
+  const text = collectText(container);
+  assert.ok(text.includes(answerText), "answer text is literal and keeps its line break");
+  assert.equal(container.findAll("img").length, 0);
+  assert.equal(container.findAll("b").length, 0);
+});
+
+test("each attempt is a real button that toggles aria-expanded", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: null,
+    constraints: [],
+    attempts: [{ id: "a1", text: "long answer", letter: null, confidence: null, grade: { badge: "Not graded", tone: "none", detail: null } }],
+  });
+  await settle();
+  const buttons = container.findAll("button");
+  assert.equal(buttons.length, 1);
+  assert.equal(buttons[0]!.getAttribute("aria-expanded"), "false");
+  buttons[0]!.fire("click");
+  assert.equal(buttons[0]!.getAttribute("aria-expanded"), "true");
+  buttons[0]!.fire("click");
+  assert.equal(buttons[0]!.getAttribute("aria-expanded"), "false");
+});
+
+test("an expanded attempt stays expanded and keeps focus when a refresh adds a newer attempt above it", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  const attempt = (id: string, text: string) => ({
+    id,
+    text,
+    letter: null,
+    confidence: null,
+    grade: { badge: "Not graded", tone: "none" as const, detail: null },
+  });
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: { title: "T", text: "P" },
+    constraints: [],
+    attempts: [attempt("a1", "older answer")],
+  });
+  await settle();
+  const first = container.findAll("button")[0]!;
+  first.focus();
+  first.fire("click");
+  assert.equal(first.getAttribute("aria-expanded"), "true");
+  assert.equal(container.ownerDocument.activeElement, first);
+
+  app.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  assert.equal(app.panelCalls.length, 2);
+  app.panelCalls[1]!.resolve({
+    repoName: "tiny",
+    problem: { title: "T", text: "P" },
+    constraints: [],
+    attempts: [attempt("a2", "newer answer"), attempt("a1", "older answer")],
+  });
+  await settle();
+  const buttons = container.findAll("button");
+  assert.equal(buttons.length, 2);
+  assert.equal(buttons[0]!.getAttribute("aria-expanded"), "false");
+  assert.equal(buttons[1]!.getAttribute("aria-expanded"), "true");
+  assert.equal(container.ownerDocument.activeElement, buttons[1]);
 });
 
 test("the panel refetches on this chat's record and turn changes and on resync", async () => {
   const app = activateFrontend();
   app.mount("c1");
   assert.equal(app.panelCalls.length, 1);
-  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [] });
+  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [] });
   await settle();
 
   app.fireAppEvent({ type: "record-changed", chatId: "c1" });
@@ -223,7 +326,7 @@ test("the panel refetches on this chat's record and turn changes and on resync",
 test("a repo-change notification for this chat refetches the panel", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
-  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [] });
+  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [] });
   await settle();
   assert.match(collectText(container), /No repo is open/);
 
@@ -239,6 +342,7 @@ test("a repo-change notification for this chat refetches the panel", async () =>
     repoName: "tiny",
     problem: { title: "New repo title", text: "New repo text" },
     constraints: [],
+    attempts: [],
   });
   await settle();
   assert.match(collectText(container), /New repo title/);
@@ -253,6 +357,7 @@ test("a late older reply never replaces a newer one", async () => {
     repoName: "tiny",
     problem: { title: "Newer title", text: "Newer text" },
     constraints: [],
+    attempts: [],
   });
   await settle();
   assert.match(collectText(container), /Newer title/);
@@ -260,6 +365,7 @@ test("a late older reply never replaces a newer one", async () => {
     repoName: "tiny",
     problem: { title: "Older title", text: "Older text" },
     constraints: [],
+    attempts: [],
   });
   await settle();
   const text = collectText(container);
@@ -280,6 +386,7 @@ test("a failed refresh keeps the last content; a failed first load shows the err
     repoName: "tiny",
     problem: { title: "Kept title", text: "Kept text" },
     constraints: ["Kept constraint"],
+    attempts: [],
   });
   await settle();
   assert.match(collectText(container), /Kept title/);
@@ -307,6 +414,7 @@ test("unmounting cleans up listeners and ignores late replies", async () => {
     repoName: "tiny",
     problem: { title: "Late title", text: "Late text" },
     constraints: [],
+    attempts: [],
   });
   await settle();
   assert.doesNotMatch(collectText(container), /Late title/);
@@ -323,4 +431,8 @@ test("panel styles use host theme tokens, one column and wrapping", () => {
   assert.match(block, /list-style:\s*disc/);
   assert.match(block, /var\(--foreground/);
   assert.match(block, /var\(--muted-foreground/);
+  assert.match(block, /\.rederive-panel-attempt\s*\{/);
+  assert.match(block, /aria-expanded="false"/);
+  assert.match(block, /-webkit-line-clamp:\s*2/);
+  assert.match(block, /white-space:\s*pre-wrap/);
 });

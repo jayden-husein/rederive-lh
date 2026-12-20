@@ -32,7 +32,7 @@ type Ui = PluginFrontendContext["ui"];
 
 let mountCount = 0;
 
-const TONE_COLORS: Record<GradeView["tone"], string | undefined> = {
+export const TONE_COLORS: Record<GradeView["tone"], string | undefined> = {
   good: "var(--color-green-500, #22c55e)",
   mid: "var(--color-amber-500, #f59e0b)",
   bad: "var(--color-red-500, #ef4444)",

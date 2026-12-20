@@ -83,3 +83,39 @@
 .rederive-panel .rederive-panel-muted { color: var(--muted-foreground, #888); }
 .rederive-panel .rederive-panel-list { list-style: disc; display: flex; flex-direction: column; gap: 0.375rem; margin: 0; padding-left: 1.25rem; min-width: 0; }
 .rederive-panel .rederive-panel-list li { min-width: 0; overflow-wrap: anywhere; }
+.rederive-panel .rederive-panel-attempts { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
+.rederive-panel .rederive-panel-attempt {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.25rem;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
+  padding: 0.5rem 0.75rem;
+  border: 1px solid var(--border, #8886);
+  border-radius: 0.5rem;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.rederive-panel .rederive-panel-attempt:hover { background: var(--muted, #8881); }
+.rederive-panel .rederive-panel-attempt:focus-visible { outline: 1px solid var(--ring, var(--muted-foreground, #888)); outline-offset: 0; }
+.rederive-panel .rederive-panel-badge { font-family: var(--font-ui, inherit); font-size: 0.8125rem; font-weight: 600; }
+.rederive-panel .rederive-panel-answer {
+  display: block;
+  width: 100%;
+  min-width: 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.rederive-panel .rederive-panel-attempt[aria-expanded="false"] .rederive-panel-answer {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  line-clamp: 2;
+  overflow: hidden;
+}
+.rederive-panel .rederive-panel-detail { display: block; width: 100%; min-width: 0; color: var(--muted-foreground, #888); }

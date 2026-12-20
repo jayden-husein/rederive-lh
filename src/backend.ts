@@ -217,14 +217,14 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
     return { repoName: repo.name, ...(await maps.logView(repo.id)) };
   });
 
-  // The side panel: the current problem and constraints from the saved chat. Building maps
-  // and repos without a ready map show no problem; the result is built field by field.
+  // The side panel: the current problem, constraints and attempts from the saved chat.
+  // Building maps and repos without a ready map show no problem; the result is built field by field.
   ctx.handle(OPERATIONS.getPanel, async (input): Promise<PanelView> => {
     const chatId = parseChatId(input);
     const state = await store.getChat(chatId);
-    if (!state.repo) return { repoName: null, problem: null, constraints: [] };
+    if (!state.repo) return { repoName: null, problem: null, constraints: [], attempts: [] };
     const course = await maps.course(state.repo.id);
-    if (course.state !== "ready") return { repoName: state.repo.name, problem: null, constraints: [] };
+    if (course.state !== "ready") return { repoName: state.repo.name, problem: null, constraints: [], attempts: [] };
     return panelView(ctx.learning.getSession(chatId), course.map, state.repo.name, state.repoChangedAt);
   });
 }

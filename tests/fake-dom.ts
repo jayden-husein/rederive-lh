@@ -10,11 +10,13 @@ export class FakeElement {
   parent: FakeElement | null = null;
   children: FakeElement[] = [];
   style: Record<string, string> = {};
+  className = "";
   value = "";
   textContent = "";
   type = "";
   checked = false;
   disabled = false;
+  private attributes = new Map<string, string>();
   private listeners = new Map<string, Listener[]>();
 
   constructor(ownerDocument: FakeDocument, tagName: string) {
@@ -39,7 +41,12 @@ export class FakeElement {
     for (let n = node; n; n = n.parent) if (n === this) return true;
     return false;
   }
-  setAttribute(): void {}
+  setAttribute(name: string, value: string): void {
+    this.attributes.set(name, value);
+  }
+  getAttribute(name: string): string | null {
+    return this.attributes.get(name) ?? null;
+  }
   focus(): void {
     if (!this.disabled) this.ownerDocument.activeElement = this;
   }
