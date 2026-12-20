@@ -301,7 +301,7 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
   };
 }
 
-export function registerPanel(ctx: PluginFrontendContext, icon: string): void {
+export function registerPanel(ctx: PluginFrontendContext, icon: string): () => void {
   const panel = ctx.registerSidePanel({
     id: PANEL_ID,
     title: PANEL_TITLE,
@@ -318,4 +318,5 @@ export function registerPanel(ctx: PluginFrontendContext, icon: string): void {
     },
   });
   ctx.placeAction({ id: `${PANEL_ID}-top-bar`, actionId: PANEL_ID, location: "top-bar", sessions: ["teaching"] });
+  return () => panel.open();
 }

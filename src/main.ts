@@ -349,10 +349,10 @@ function registerRestartNote(ctx: PluginFrontendContext): void {
 export function activate(ctx: PluginFrontendContext): void {
   const settings = { current: { ...PLACEHOLDER_SETTINGS } };
   registerCards(ctx);
-  registerDesignCards(ctx);
   registerSettingsPage(ctx, settings);
   registerStartAction(ctx, settings);
-  registerPanel(ctx, ICON);
+  const openPanel = registerPanel(ctx, ICON);
+  registerDesignCards(ctx, openPanel);
   registerRestartNote(ctx);
   // One-time notice, decided in the backend at activation.
   void ctx

@@ -34,6 +34,7 @@ function cards() {
   const widget = { update: () => undefined, dispose: () => undefined };
   registerDesignCards({
     registerQuestionRenderer: (r: PluginQuestionRenderer) => renderers.set(r.id, r),
+    call: () => Promise.resolve(false),
     ui: {
       mountMarkdown: (_slot: unknown, props: { text: string }) => (markdown.push(props.text), widget),
       mountBadge: (_slot: unknown, props: { text: string; color?: string }) => (badges.push(props), widget),
@@ -68,7 +69,7 @@ function cards() {
         };
       },
     },
-  } as unknown as PluginFrontendContext);
+  } as unknown as PluginFrontendContext, () => undefined);
   return { renderers, markdown, badges, pickers };
 }
 
@@ -80,6 +81,7 @@ function mountEditor(contractVersion: number, options?: typeof OPTIONS) {
   const container = doc.createElement("div");
   const states: PluginQuestionAnswerState[] = [];
   const props = {
+    chatId: "c1",
     questionId: "q1",
     contractVersion,
     active: true,

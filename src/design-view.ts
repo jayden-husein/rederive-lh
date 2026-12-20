@@ -27,6 +27,7 @@ import {
   type DesignPayload,
   type GradeView,
 } from "./design-card.ts";
+import { OPERATIONS } from "./names.ts";
 
 type Ui = PluginFrontendContext["ui"];
 
@@ -163,6 +164,22 @@ function cardRoot(container: HTMLElement): HTMLElement {
   return root;
 }
 
+/** Ask the backend to claim this chat's one automatic opening; open only for a still-live card. */
+async function claimPanelOpening(
+  ctx: PluginFrontendContext,
+  openPanel: () => void,
+  props: PluginQuestionEditorProps,
+  isDisposed: () => boolean,
+): Promise<void> {
+  if (props.signal.aborted) return;
+  try {
+    const claimed = await ctx.call<boolean>(OPERATIONS.claimPanelOpen, { chatId: props.chatId });
+    if (claimed && !isDisposed() && !props.signal.aborted) openPanel();
+  } catch {
+    // A failed claim or open must leave the card working.
+  }
+}
+
 function mountMarkdown(ui: Ui, parent: HTMLElement, text: string, signal: AbortSignal) {
   const slot = parent.ownerDocument.createElement("div");
   slot.className = "rederive-markdown";
@@ -279,7 +296,18 @@ function mountDesignEditor(ui: Ui, container: HTMLElement, props: PluginQuestion
   };
 }
 
-export function registerDesignCards(ctx: PluginFrontendContext): void {
+export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () => void): void {
+  // The docs do not promise that handle.dispose() aborts the mount signal, so track it around the handle.
+  const openPanelAfterMount = (handle: PluginQuestionEditorHandle, props: PluginQuestionEditorProps): PluginQuestionEditorHandle => {
+    let disposed = false;
+    const dispose = handle.dispose;
+    handle.dispose = () => {
+      disposed = true;
+      dispose();
+    };
+    void claimPanelOpening(ctx, openPanel, props, () => disposed);
+    return handle;
+  };
   // Both cards show answers and grades the same way.
   const mountAnswered: NonNullable<PluginQuestionRenderer["mountAnswered"]> = (container, props) => {
     if (props.signal.aborted) return;
@@ -311,14 +339,20 @@ export function registerDesignCards(ctx: PluginFrontendContext): void {
     // A design card saved before the pick card existed may still carry options.
     mountAnswerEditor(container, props) {
       const payload = props.input.payload as unknown as DesignPayload;
-      return payload.options?.length ? mountChoiceEditor(ctx.ui, container, payload, props) : mountDesignEditor(ctx.ui, container, props);
+      const handle = payload.options?.length
+        ? mountChoiceEditor(ctx.ui, container, payload, props)
+        : mountDesignEditor(ctx.ui, container, props);
+      return openPanelAfterMount(handle, props);
     },
     mountAnswered,
   });
   ctx.registerQuestionRenderer({
     id: PICK_QUESTION.typeId,
     supportedContractVersions: SHOWN_CONTRACT_VERSIONS,
-    mountAnswerEditor: (container, props) => mountChoiceEditor(ctx.ui, container, props.input.payload as unknown as DesignPayload, props),
+    mountAnswerEditor: (container, props) => openPanelAfterMount(
+      mountChoiceEditor(ctx.ui, container, props.input.payload as unknown as DesignPayload, props),
+      props,
+    ),
     mountAnswered,
   });
 }
