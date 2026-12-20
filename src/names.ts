@@ -66,6 +66,7 @@ export const OPERATIONS = {
   cancelStart: "cancel-start",
   getLog: "get-log",
   getPanel: "get-panel",
+  claimPanelOpen: "claim-panel-open",
   pendingStart: "pending-start",
   clearStart: "clear-start",
   getUpdateNotice: "get-update-notice",

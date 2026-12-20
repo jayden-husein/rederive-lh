@@ -33,6 +33,8 @@ export interface ChatRecord {
   parts?: string[];
   /** When the chat last switched repositories (ISO); older session files omit it. */
   repoChangedAt?: string;
+  /** Set once the Rederive panel has opened by itself for this chat. */
+  panelAutoOpened?: boolean;
   updatedAt: string;
 }
 
@@ -122,7 +124,9 @@ export class SessionStore {
       const current = await this.load();
       const next = structuredClone(current);
       const result = fn(next);
-      await writeFileAtomic(this.file, `${JSON.stringify(next, null, 2)}\n`);
+      const text = `${JSON.stringify(next, null, 2)}\n`;
+      if (text === `${JSON.stringify(current, null, 2)}\n`) return result;
+      await writeFileAtomic(this.file, text);
       this.cache = next;
       return result;
     });
@@ -189,6 +193,18 @@ export class SessionStore {
   async clearStart(chatId: string, stamp: string): Promise<void> {
     await this.mutate((data) => {
       if (data.chats[chatId]?.startPending === stamp) delete data.chats[chatId]!.startPending;
+    });
+  }
+
+  /**
+   * True the first time this chat asks for the panel to open by itself, false after.
+   * The claim is saved before returning true; a later false claim does not rewrite the file.
+   */
+  async claimPanelOpen(chatId: string): Promise<boolean> {
+    return this.mutate((data) => {
+      if (data.chats[chatId]?.panelAutoOpened) return false;
+      data.chats[chatId] = { ...data.chats[chatId], panelAutoOpened: true, updatedAt: this.now().toISOString() };
+      return true;
     });
   }
 

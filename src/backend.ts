@@ -199,6 +199,9 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
     return null;
   });
 
+  // The first live Rederive card in a chat asks once to open the panel by itself.
+  ctx.handle(OPERATIONS.claimPanelOpen, (input) => store.claimPanelOpen(parseChatId(input)));
+
   // The restart note: the frontend asks before each message in a teaching chat and
   // clears the start once the message carrying the note is accepted.
   ctx.handle(OPERATIONS.pendingStart, async (input): Promise<PendingStart | null> => store.pendingStart(parseChatId(input)));
