@@ -19,6 +19,12 @@ export const TOOL_NAMES = {
 /** The top-bar action that shows the log; the agent points the learner to it by name. */
 export const LOG_ACTION_NAME = "Show rederive log";
 
+/** The side panel's button, tab title and accessible name. */
+export const PANEL_TITLE = "Rederive panel";
+
+/** Shown in the panel and the log dialog when this chat has no repo open. */
+export const NO_REPO_MESSAGE = "No repo is open in this chat. Use “Rederive this repo” first.";
+
 /** The "Rederive this repo" button puts this, then the repo name and ".)", in front of the next message. */
 export const RESTART_NOTE_PREFIX = "(Rederive this repo: start fresh with";
 
@@ -30,6 +36,10 @@ export function restartNote(repoName: string): string {
 export function withoutCredentials(url: string): string {
   // Up to the last "@" before the path: a token may hold an unescaped "@" itself.
   return url.replace(/^(https:\/\/)[^/]*@/i, "$1");
+}
+
+export function errorMessage(error: unknown): string {
+  return error instanceof Error ? error.message : String(error);
 }
 
 /** Why a default repo with a token is refused: by the settings field as typed, and by the backend on save. */
@@ -52,6 +62,7 @@ export const OPERATIONS = {
   startRederive: "start-rederive",
   cancelStart: "cancel-start",
   getLog: "get-log",
+  getPanel: "get-panel",
   pendingStart: "pending-start",
   clearStart: "clear-start",
   getUpdateNotice: "get-update-notice",
@@ -63,6 +74,15 @@ export interface PendingStart {
   repoName: string;
   /** When the button was pressed; clearing checks it so a newer press survives. */
   stamp: string;
+}
+
+/** What the side panel shows of the current problem; only learner-visible text. */
+export interface PanelView {
+  /** Null when this chat has no repo open. */
+  repoName: string | null;
+  problem: { title: string; text: string } | null;
+  /** The problem's first N constraints, where N is the highest used by its cards since it became current. */
+  constraints: string[];
 }
 
 /** What the get-log operation returns to the "Show rederive log" dialog. */

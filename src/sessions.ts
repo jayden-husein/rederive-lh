@@ -31,6 +31,8 @@ export interface ChatRecord {
   startPending?: string;
   /** Group project: the repo-relative folders/files the learner wrote. Cleared when the repo changes. */
   parts?: string[];
+  /** When the chat last switched repositories (ISO); older session files omit it. */
+  repoChangedAt?: string;
   updatedAt: string;
 }
 
@@ -56,12 +58,19 @@ export interface ChatState {
   repo: RepoRecord | null;
   /** Which parts the learner wrote; null when they didn't say (or wrote all of it). */
   parts: string[] | null;
+  /** When the chat last switched repositories; null for older session files. */
+  repoChangedAt: string | null;
 }
 
 function chatState(data: SessionsFile, chatId: string): ChatState {
   const chat = data.chats[chatId];
   const repo = chat?.repoId ? data.repos[chat.repoId] ?? null : null;
-  return { mode: chat?.mode ?? null, repo: repo ? { ...repo } : null, parts: chat?.parts ? [...chat.parts] : null };
+  return {
+    mode: chat?.mode ?? null,
+    repo: repo ? { ...repo } : null,
+    parts: chat?.parts ? [...chat.parts] : null,
+    repoChangedAt: chat?.repoChangedAt ?? null,
+  };
 }
 
 export class SessionStore {
@@ -189,9 +198,15 @@ export class SessionStore {
       const stamp = this.now().toISOString();
       const record: RepoRecord = { ...repo, openedAt: stamp };
       data.repos[repo.id] = record;
-      const chat: ChatRecord = { ...data.chats[chatId], repoId: repo.id, updatedAt: stamp };
+      const changed = data.chats[chatId]?.repoId !== repo.id;
+      const chat: ChatRecord = {
+        ...data.chats[chatId],
+        repoId: repo.id,
+        updatedAt: stamp,
+        ...(changed ? { repoChangedAt: stamp } : {}),
+      };
       // Which parts they wrote belongs to the repo it was said about.
-      if (data.chats[chatId]?.repoId !== repo.id) delete chat.parts;
+      if (changed) delete chat.parts;
       data.chats[chatId] = chat;
       return { ...record };
     });

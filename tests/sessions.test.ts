@@ -14,7 +14,7 @@ beforeEach(() => {
 afterEach(() => removeDir(data));
 
 const repo = { id: "tiny-abc123", name: "tiny", kind: "local" as const, source: "C:\\tiny", path: "C:\\tiny" };
-const empty = { mode: null, repo: null, parts: null };
+const empty = { mode: null, repo: null, parts: null, repoChangedAt: null };
 
 test("a start request sets rederive and stays pending, across restarts, until cleared", async () => {
   const store = new SessionStore(data, () => new Date("2026-11-14T08:00:00.000Z"));
@@ -110,6 +110,27 @@ test("which parts the learner wrote persist per chat and are dropped when the ch
   assert.deepEqual((await store.getChat("chat-p")).parts, ["querier", "common/index.c"]);
   await store.setRepo("chat-p", { ...repo, id: "other-def456", name: "other" });
   assert.equal((await store.getChat("chat-p")).parts, null);
+});
+
+test("the chat records when its repo last changed; reopening the same repo keeps it", async () => {
+  let now = "2026-11-20T08:00:00.000Z";
+  const store = new SessionStore(data, () => new Date(now));
+  assert.equal((await store.getChat("chat-r")).repoChangedAt, null);
+  await store.setRepo("chat-r", repo);
+  assert.equal((await store.getChat("chat-r")).repoChangedAt, "2026-11-20T08:00:00.000Z");
+  now = "2026-11-20T09:00:00.000Z";
+  await store.setRepo("chat-r", repo);
+  assert.equal((await store.getChat("chat-r")).repoChangedAt, "2026-11-20T08:00:00.000Z");
+  now = "2026-11-20T10:00:00.000Z";
+  await store.setRepo("chat-r", { ...repo, id: "other-def456", name: "other" });
+  assert.equal((await store.getChat("chat-r")).repoChangedAt, "2026-11-20T10:00:00.000Z");
+  // An older session file without the field still loads.
+  writeFileSync(join(data, "sessions.json"), JSON.stringify({
+    version: 1,
+    chats: { old: { repoId: repo.id, updatedAt: "2026-11-01T00:00:00.000Z" } },
+    repos: { [repo.id]: { ...repo, openedAt: "2026-11-01T00:00:00.000Z" } },
+  }));
+  assert.equal((await new SessionStore(data).getChat("old")).repoChangedAt, null);
 });
 
 test("setParts(null) clears what was recorded", async () => {

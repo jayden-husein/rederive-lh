@@ -51,3 +51,31 @@
 
 /* Answered card: the constraint line under the answer. */
 .rederive-card .rederive-detail { color: var(--muted-foreground, #888); margin: 0; overflow-wrap: anywhere; }
+
+/* The Rederive side panel: one wrapping column in the narrow right panel, host theme tokens only. */
+.rederive-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+  min-width: 0;
+  color: var(--foreground, inherit);
+  font-family: var(--font-prose, var(--font-ui, inherit));
+  font-size: var(--lh-prose-size, inherit);
+  line-height: var(--lh-prose-leading, inherit);
+  overflow-wrap: anywhere;
+}
+.rederive-panel .rederive-panel-section { display: flex; flex-direction: column; gap: 0.375rem; min-width: 0; }
+.rederive-panel .rederive-panel-heading {
+  margin: 0;
+  color: var(--muted-foreground, #888);
+  font-family: var(--font-ui, inherit);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.rederive-panel .rederive-panel-title { margin: 0; font-size: 1rem; font-weight: 600; }
+.rederive-panel p { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rederive-panel .rederive-panel-muted { color: var(--muted-foreground, #888); }
+.rederive-panel .rederive-panel-list { display: flex; flex-direction: column; gap: 0.375rem; margin: 0; padding-left: 1.25rem; min-width: 0; }
+.rederive-panel .rederive-panel-list li { min-width: 0; overflow-wrap: anywhere; }
