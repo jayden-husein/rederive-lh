@@ -7,7 +7,7 @@ import { test } from "node:test";
 import { fileURLToPath } from "node:url";
 import type { PluginFrontendContext, PluginSidePanelContext } from "learnharness-plugin-api";
 import { activate } from "../src/main.ts";
-import { OPERATIONS } from "../src/names.ts";
+import { OPERATIONS, PANEL_REFRESH_TOPIC } from "../src/names.ts";
 import { FakeDocument, type FakeElement } from "./fake-dom.ts";
 
 const NO_REPO = "No repo is open in this chat. Use “Rederive this repo” first.";
@@ -33,6 +33,7 @@ function activateFrontend() {
   const actions: { id: string; name: string; disabled?: unknown; run: (context: any) => unknown }[] = [];
   const placements: { actionId: string; location: string; sessions?: string[] }[] = [];
   const appListeners: ((event: any) => void)[] = [];
+  const notificationListeners: ((event: any) => void)[] = [];
   const resyncListeners: (() => void)[] = [];
   const panelCalls: PendingPanelCall[] = [];
   const ctx = {
@@ -74,6 +75,13 @@ function activateFrontend() {
         if (at !== -1) appListeners.splice(at, 1);
       };
     },
+    onNotification: (listener: (event: any) => void) => {
+      notificationListeners.push(listener);
+      return () => {
+        const at = notificationListeners.indexOf(listener);
+        if (at !== -1) notificationListeners.splice(at, 1);
+      };
+    },
     onResync: (listener: () => void) => {
       resyncListeners.push(listener);
       return () => {
@@ -106,10 +114,26 @@ function activateFrontend() {
   const fireAppEvent = (event: object) => {
     for (const listener of [...appListeners]) listener(event);
   };
+  const fireNotification = (event: object) => {
+    for (const listener of [...notificationListeners]) listener(event);
+  };
   const fireResync = () => {
     for (const listener of [...resyncListeners]) listener();
   };
-  return { panel, opened, actions, placements, panelCalls, mount, fireAppEvent, fireResync, appListeners, resyncListeners };
+  return {
+    panel,
+    opened,
+    actions,
+    placements,
+    panelCalls,
+    mount,
+    fireAppEvent,
+    fireNotification,
+    fireResync,
+    appListeners,
+    notificationListeners,
+    resyncListeners,
+  };
 }
 
 function collectText(node: FakeElement): string {
@@ -196,6 +220,30 @@ test("the panel refetches on this chat's record and turn changes and on resync",
   assert.equal(app.panelCalls.length, 5);
 });
 
+test("a repo-change notification for this chat refetches the panel", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [] });
+  await settle();
+  assert.match(collectText(container), /No repo is open/);
+
+  app.fireNotification({ pluginId: "rederive-lh", topic: PANEL_REFRESH_TOPIC, data: { chatId: "c1" } });
+  assert.equal(app.panelCalls.length, 2);
+  // Another chat, another topic, or a malformed payload is ignored.
+  app.fireNotification({ pluginId: "rederive-lh", topic: PANEL_REFRESH_TOPIC, data: { chatId: "other" } });
+  app.fireNotification({ pluginId: "rederive-lh", topic: "other-topic", data: { chatId: "c1" } });
+  app.fireNotification({ pluginId: "rederive-lh", topic: PANEL_REFRESH_TOPIC, data: null });
+  assert.equal(app.panelCalls.length, 2);
+
+  app.panelCalls[1]!.resolve({
+    repoName: "tiny",
+    problem: { title: "New repo title", text: "New repo text" },
+    constraints: [],
+  });
+  await settle();
+  assert.match(collectText(container), /New repo title/);
+});
+
 test("a late older reply never replaces a newer one", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
@@ -250,7 +298,9 @@ test("unmounting cleans up listeners and ignores late replies", async () => {
   assert.equal(app.panelCalls.length, 1);
   cleanup?.();
   assert.equal(app.appListeners.length, 0);
+  assert.equal(app.notificationListeners.length, 0);
   app.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  app.fireNotification({ pluginId: "rederive-lh", topic: PANEL_REFRESH_TOPIC, data: { chatId: "c1" } });
   app.fireResync();
   assert.equal(app.panelCalls.length, 1, "no refetch after unmount");
   app.panelCalls[0]!.resolve({
@@ -268,6 +318,9 @@ test("panel styles use host theme tokens, one column and wrapping", () => {
   assert.ok(css.includes(".rederive-panel"), "panel styles exist");
   assert.match(block, /flex-direction:\s*column/);
   assert.match(block, /overflow-wrap:\s*anywhere/);
+  assert.match(block, /padding:\s*1rem/);
+  assert.match(block, /box-sizing:\s*border-box/);
+  assert.match(block, /list-style:\s*disc/);
   assert.match(block, /var\(--foreground/);
   assert.match(block, /var\(--muted-foreground/);
 });

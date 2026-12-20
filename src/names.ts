@@ -22,6 +22,9 @@ export const LOG_ACTION_NAME = "Show rederive log";
 /** The side panel's button, tab title and accessible name. */
 export const PANEL_TITLE = "Rederive panel";
 
+/** Backend notification: this chat's repo changed, so open panels for it refetch. Data: { chatId }. */
+export const PANEL_REFRESH_TOPIC = "panel-refresh";
+
 /** Shown in the panel and the log dialog when this chat has no repo open. */
 export const NO_REPO_MESSAGE = "No repo is open in this chat. Use “Rederive this repo” first.";
 

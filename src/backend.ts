@@ -6,7 +6,7 @@ import type { PluginBackendContext } from "learnharness-plugin-api";
 import { writeFileAtomic } from "./atomic.ts";
 import { proberInstructions, teacherInstructions } from "./instructions.ts";
 import { MapStore } from "./map-store.ts";
-import { MAX_SOURCE_CHARS, OPERATIONS, type LogView, type PanelView, type PendingStart, type StartRederiveResult } from "./names.ts";
+import { MAX_SOURCE_CHARS, OPERATIONS, PANEL_REFRESH_TOPIC, type LogView, type PanelView, type PendingStart, type StartRederiveResult } from "./names.ts";
 import { createDesignQuestionType, createPickQuestionType } from "./grading.ts";
 import { panelView } from "./panel.ts";
 import { SessionStore } from "./sessions.ts";
@@ -184,6 +184,8 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
     try {
       const signal = AbortSignal.any([ctx.signal, cancel.signal]);
       const opened = await openRepoForChat(deps, chatId, source, signal);
+      // The repo is already recorded, even if the dialog was cancelled meanwhile: refresh panels.
+      ctx.events.emit(PANEL_REFRESH_TOPIC, { chatId });
       // Cancelled after the repo was recorded: at least leave the mode and the restart alone.
       if (signal.aborted) throw new Error("Cancelled.");
       await store.requestStart(chatId);

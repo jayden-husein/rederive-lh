@@ -16,6 +16,7 @@ import {
   errorMessage,
   LOG_ACTION_NAME,
   MAX_SOURCE_CHARS,
+  NO_REPO_MESSAGE,
   OPERATIONS,
   restartNote,
   withoutCredentials,
@@ -357,7 +358,7 @@ function openLogDialog(ctx: PluginFrontendContext, chatId: string): void {
           .then((log) => {
             if (signal.aborted) return;
             if (!log.path) {
-              where.textContent = "No repo is open in this chat. Use “Rederive this repo” first.";
+              where.textContent = NO_REPO_MESSAGE;
               return;
             }
             // textContent only: the log holds model-written notes, never rendered as HTML.

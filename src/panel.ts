@@ -11,16 +11,15 @@ function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
 }
 
-function isoMs(value: unknown): number | null {
-  if (typeof value !== "string") return null;
+function isoMs(value: string): number | null {
   const ms = Date.parse(value);
   return Number.isFinite(ms) ? ms : null;
 }
 
 /** Chat events before either bound belong to an older map or an earlier repo and are ignored. */
-function cutoffMs(mapBuiltAt: unknown, repoChangedAt: unknown): number {
+function cutoffMs(mapBuiltAt: string, repoChangedAt: string | null): number {
   const built = isoMs(mapBuiltAt);
-  const changed = isoMs(repoChangedAt);
+  const changed = repoChangedAt === null ? null : isoMs(repoChangedAt);
   if (built !== null && changed !== null) return Math.max(built, changed);
   return built ?? changed ?? Number.NEGATIVE_INFINITY;
 }
@@ -89,21 +88,11 @@ export function panelView(record: unknown, map: StoredMap, repoName: string, rep
   }
 
   if (currentId === null) return { repoName, problem: null, constraints: [] };
-  const decision = decisions.get(currentId);
-  if (
-    !decision
-    || !Array.isArray(decision.constraints)
-    || typeof decision.title !== "string"
-    || typeof decision.problem !== "string"
-  ) {
-    return { repoName, problem: null, constraints: [] };
-  }
+  const decision = decisions.get(currentId)!;
   const count = Math.min(constraintsUsed, decision.constraints.length);
   return {
     repoName,
     problem: { title: decision.title, text: decision.problem },
-    constraints: decision.constraints.slice(0, count).flatMap((constraint) => (
-      typeof constraint?.text === "string" ? [constraint.text] : []
-    )),
+    constraints: decision.constraints.slice(0, count).map((constraint) => constraint.text),
   };
 }

@@ -1,7 +1,14 @@
 // The Rederive side panel: the current problem and the constraints given so far.
 // All text is plain text, styled with host theme tokens in one wrapping column.
 import type { PluginFrontendContext, PluginSidePanelContext } from "learnharness-plugin-api";
-import { errorMessage, NO_REPO_MESSAGE, OPERATIONS, PANEL_TITLE, type PanelView } from "./names.ts";
+import {
+  errorMessage,
+  NO_REPO_MESSAGE,
+  OPERATIONS,
+  PANEL_REFRESH_TOPIC,
+  PANEL_TITLE,
+  type PanelView,
+} from "./names.ts";
 
 const PANEL_ID = "rederive-panel";
 
@@ -10,6 +17,14 @@ function muted(doc: Document, text: string): HTMLElement {
   p.className = "rederive-panel-muted";
   p.textContent = text;
   return p;
+}
+
+function startPanel(container: HTMLElement): HTMLElement {
+  const root = container.ownerDocument.createElement("div");
+  root.className = "rederive-panel";
+  container.replaceChildren();
+  container.append(root);
+  return root;
 }
 
 function section(doc: Document, heading: string): HTMLElement {
@@ -24,10 +39,7 @@ function section(doc: Document, heading: string): HTMLElement {
 
 function renderView(container: HTMLElement, view: PanelView): void {
   const doc = container.ownerDocument;
-  const root = doc.createElement("div");
-  root.className = "rederive-panel";
-  container.replaceChildren();
-  container.append(root);
+  const root = startPanel(container);
 
   if (view.repoName === null) {
     root.append(muted(doc, NO_REPO_MESSAGE));
@@ -63,15 +75,7 @@ function renderView(container: HTMLElement, view: PanelView): void {
 }
 
 function renderError(container: HTMLElement, message: string): void {
-  const doc = container.ownerDocument;
-  const root = doc.createElement("div");
-  root.className = "rederive-panel";
-  const p = doc.createElement("p");
-  p.className = "rederive-panel-muted";
-  p.textContent = message;
-  root.append(p);
-  container.replaceChildren();
-  container.append(root);
+  startPanel(container).append(muted(container.ownerDocument, message));
 }
 
 function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context: PluginSidePanelContext): () => void {
@@ -99,22 +103,24 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
     }
   };
 
-  container.replaceChildren();
-  container.append(muted(container.ownerDocument, "Loading…"));
-  // Feature-detect host listeners so a cut-down test or older host still renders.
-  const offEvent = typeof ctx.onAppEvent === "function"
-    ? ctx.onAppEvent((event) => {
-        if (event.type === "record-changed" || event.type === "turn-started" || event.type === "turn-settled") {
-          if (event.chatId === chatId) void refresh();
-        }
-      })
-    : () => undefined;
-  const offResync = typeof ctx.onResync === "function" ? ctx.onResync(() => void refresh()) : () => undefined;
+  startPanel(container).append(muted(container.ownerDocument, "Loading…"));
+  const offEvent = ctx.onAppEvent((event) => {
+    if (event.type === "record-changed" || event.type === "turn-started" || event.type === "turn-settled") {
+      if (event.chatId === chatId) void refresh();
+    }
+  });
+  const offNotification = ctx.onNotification((event) => {
+    if (event.topic !== PANEL_REFRESH_TOPIC) return;
+    const data = typeof event.data === "object" && event.data !== null ? (event.data as { chatId?: unknown }) : null;
+    if (data?.chatId === chatId) void refresh();
+  });
+  const offResync = ctx.onResync(() => void refresh());
   void refresh();
 
   return () => {
     disposed = true;
     offEvent();
+    offNotification();
     offResync();
     containerCleanup();
   };
