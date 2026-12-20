@@ -165,29 +165,19 @@ function cardRoot(container: HTMLElement): HTMLElement {
 }
 
 /** Ask the backend to claim this chat's one automatic opening; open only for a still-live card. */
-function claimPanelOpening(
+async function claimPanelOpening(
   ctx: PluginFrontendContext,
   openPanel: () => void,
   props: PluginQuestionEditorProps,
   isDisposed: () => boolean,
-): void {
+): Promise<void> {
   if (props.signal.aborted) return;
-  let claim: Promise<boolean>;
   try {
-    claim = ctx.call<boolean>(OPERATIONS.claimPanelOpen, { chatId: props.chatId });
+    const claimed = await ctx.call<boolean>(OPERATIONS.claimPanelOpen, { chatId: props.chatId });
+    if (claimed && !isDisposed() && !props.signal.aborted) openPanel();
   } catch {
-    return;
+    // A failed claim or open must leave the card working.
   }
-  void claim
-    .then((claimed) => {
-      if (!claimed || isDisposed() || props.signal.aborted) return;
-      try {
-        openPanel();
-      } catch {
-        // A failed open must leave the card working.
-      }
-    })
-    .catch(() => undefined);
 }
 
 function mountMarkdown(ui: Ui, parent: HTMLElement, text: string, signal: AbortSignal) {
@@ -197,13 +187,7 @@ function mountMarkdown(ui: Ui, parent: HTMLElement, text: string, signal: AbortS
   return ui.mountMarkdown(slot, { text }, { signal });
 }
 
-function mountChoiceEditor(
-  ui: Ui,
-  container: HTMLElement,
-  payload: DesignPayload,
-  props: PluginQuestionEditorProps,
-  claimOpening: (isDisposed: () => boolean) => void,
-): PluginQuestionEditorHandle {
+function mountChoiceEditor(ui: Ui, container: HTMLElement, payload: DesignPayload, props: PluginQuestionEditorProps): PluginQuestionEditorHandle {
   const doc = container.ownerDocument;
   const root = cardRoot(container);
   // Per mount, so an old and a new mount of the same question never share one radio group.
@@ -253,7 +237,6 @@ function mountChoiceEditor(
     picker.apply(draft.confidence ?? null, nextActive);
   };
   apply(props.answer, props.active);
-  claimOpening(() => disposed);
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
     focus: () => (inputs.find((i) => i.checked) ?? inputs[0])?.focus(),
@@ -268,12 +251,7 @@ function mountChoiceEditor(
   };
 }
 
-function mountDesignEditor(
-  ui: Ui,
-  container: HTMLElement,
-  props: PluginQuestionEditorProps,
-  claimOpening: (isDisposed: () => boolean) => void,
-): PluginQuestionEditorHandle {
+function mountDesignEditor(ui: Ui, container: HTMLElement, props: PluginQuestionEditorProps): PluginQuestionEditorHandle {
   const root = cardRoot(container);
   const box = textBox(container.ownerDocument, "Your design", "Describe your design…");
   box.maxLength = MAX_DESIGN_CHARS;
@@ -298,7 +276,6 @@ function mountDesignEditor(
     picker.apply(draft.confidence ?? null, nextActive);
   };
   apply(props.answer, props.active);
-  claimOpening(() => disposed);
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
     focus: () => box.focus(),
@@ -320,8 +297,17 @@ function mountDesignEditor(
 }
 
 export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () => void): void {
-  const claimForCard = (props: PluginQuestionEditorProps, isDisposed: () => boolean) =>
-    claimPanelOpening(ctx, openPanel, props, isDisposed);
+  // The docs do not promise that handle.dispose() aborts the mount signal, so track it around the handle.
+  const openPanelAfterMount = (handle: PluginQuestionEditorHandle, props: PluginQuestionEditorProps): PluginQuestionEditorHandle => {
+    let disposed = false;
+    const dispose = handle.dispose;
+    handle.dispose = () => {
+      disposed = true;
+      dispose();
+    };
+    void claimPanelOpening(ctx, openPanel, props, () => disposed);
+    return handle;
+  };
   // Both cards show answers and grades the same way.
   const mountAnswered: NonNullable<PluginQuestionRenderer["mountAnswered"]> = (container, props) => {
     if (props.signal.aborted) return;
@@ -353,20 +339,20 @@ export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () =>
     // A design card saved before the pick card existed may still carry options.
     mountAnswerEditor(container, props) {
       const payload = props.input.payload as unknown as DesignPayload;
-      const claimOpening = (isDisposed: () => boolean) => claimForCard(props, isDisposed);
-      return payload.options?.length
-        ? mountChoiceEditor(ctx.ui, container, payload, props, claimOpening)
-        : mountDesignEditor(ctx.ui, container, props, claimOpening);
+      const handle = payload.options?.length
+        ? mountChoiceEditor(ctx.ui, container, payload, props)
+        : mountDesignEditor(ctx.ui, container, props);
+      return openPanelAfterMount(handle, props);
     },
     mountAnswered,
   });
   ctx.registerQuestionRenderer({
     id: PICK_QUESTION.typeId,
     supportedContractVersions: SHOWN_CONTRACT_VERSIONS,
-    mountAnswerEditor: (container, props) => {
-      const payload = props.input.payload as unknown as DesignPayload;
-      return mountChoiceEditor(ctx.ui, container, payload, props, (isDisposed) => claimForCard(props, isDisposed));
-    },
+    mountAnswerEditor: (container, props) => openPanelAfterMount(
+      mountChoiceEditor(ctx.ui, container, props.input.payload as unknown as DesignPayload, props),
+      props,
+    ),
     mountAnswered,
   });
 }

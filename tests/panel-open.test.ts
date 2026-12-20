@@ -1,7 +1,7 @@
 // Ticket #10: the Rederive panel opens by itself once per chat. Backend claims through
 // the registered operations and live cards through the frontend's activation.
 import assert from "node:assert/strict";
-import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import type {
@@ -60,15 +60,16 @@ async function activateBackendFolder(folder: PluginFolder) {
   } as unknown as PluginBackendContext);
   const call = (name: string, input?: unknown) => Promise.resolve(handlers.get(name)!(input));
   return {
-    call,
     claim: async (chatId = "c1") => (await call(OPERATIONS.claimPanelOpen, { chatId })) as boolean,
   };
 }
 
-test("the first panel-open claim for a chat is true, the next false, and two at once give one true", async () => {
+test("the first panel-open claim for each chat is true, the next false, and two at once give one true", async () => {
   const backend = await activateBackendFolder(newPluginFolder());
   assert.equal(await backend.claim("c1"), true);
   assert.equal(await backend.claim("c1"), false);
+  assert.equal(await backend.claim("c2"), true);
+  assert.equal(await backend.claim("c2"), false);
 
   const simultaneous = await activateBackendFolder(newPluginFolder());
   const results = await Promise.all([simultaneous.claim("c1"), simultaneous.claim("c1")]);
@@ -84,14 +85,6 @@ test("a claimed chat stays claimed after a backend restart on the same data fold
 
   const restarted = await activateBackendFolder(folder);
   assert.equal(await restarted.claim("c1"), false);
-});
-
-test("another chat still gets its own first opening", async () => {
-  const backend = await activateBackendFolder(newPluginFolder());
-  assert.equal(await backend.claim("c1"), true);
-  assert.equal(await backend.claim("c1"), false);
-  assert.equal(await backend.claim("c2"), true);
-  assert.equal(await backend.claim("c2"), false);
 });
 
 test("an existing session file without the field loads unchanged and keeps its mode, repo and parts", async () => {
@@ -140,6 +133,16 @@ test("a later false claim does not write the session file again", async () => {
   writeFileSync(sessionFile, changed);
   assert.equal(await backend.claim("c1"), false);
   assert.equal(readFileSync(sessionFile, "utf8"), changed);
+});
+
+test("a failed session save rejects and does not use up the claim", async () => {
+  const folder = newPluginFolder();
+  const backend = await activateBackendFolder(folder);
+  const sessionFile = join(folder.dataDirectory, "sessions.json");
+  mkdirSync(sessionFile); // A directory at the target path makes the atomic rename fail.
+  await assert.rejects(backend.claim("c1"));
+  rmSync(sessionFile, { recursive: true, force: true });
+  assert.equal(await backend.claim("c1"), true);
 });
 
 test("the claim operation validates the chat id", async () => {
@@ -247,13 +250,12 @@ function activateFrontendApp(options: { throwOnOpen?: boolean } = {}) {
       radios.forEach((radio, i) => (radio.checked = i === index));
       radios[index]!.fire("change");
     };
-    return { doc, container, controller, props, states, handle, box, radios, type, pick };
+    return { container, controller, states, handle, box, radios, type, pick };
   };
   const mountAnswered = (typeId: string) => {
-    const doc = new FakeDocument();
-    const container = doc.createElement("div");
+    const container = new FakeDocument().createElement("div");
     const pick = typeId === PICK_QUESTION.typeId;
-    const cleanup = renderer(typeId).mountAnswered!(container as unknown as HTMLElement, {
+    renderer(typeId).mountAnswered!(container as unknown as HTMLElement, {
       chatId: "c1",
       questionId: "q-old",
       contractVersion: 2,
@@ -265,10 +267,9 @@ function activateFrontendApp(options: { throwOnOpen?: boolean } = {}) {
       },
       answer: pick ? { choice: "A", confidence: 50 } : { design: "old answer", confidence: 50 },
       grading: { result: { verdict: "holds", failedAt: null, constraint: null, gradedBy: "model" } },
-    } as never) as (() => void) | undefined;
-    return { doc, container, cleanup };
+    } as never);
   };
-  return { renderers, opened, claimCalls, mountCard, mountAnswered };
+  return { opened, claimCalls, mountCard, mountAnswered };
 }
 
 test("a live design card, pick card and legacy design card each claim for their chat and open the panel once", async () => {
@@ -283,7 +284,7 @@ test("a live design card, pick card and legacy design card each claim for their 
     assert.equal(app.opened.length, 0, `${kind} waits for the backend's answer`);
     app.claimCalls[0]!.resolve(true);
     await settle();
-    assert.equal(app.opened.length, 1, kind);
+    assert.deepEqual(app.opened, [undefined], kind);
   }
 });
 
@@ -310,19 +311,25 @@ test("looking at old answered cards, or having no Rederive cards, never asks or 
 });
 
 test("a card disposed or aborted before the backend answers does not open the panel", async () => {
-  const disposed = activateFrontendApp();
-  const card = disposed.mountCard("design");
-  card.handle.dispose();
-  disposed.claimCalls[0]!.resolve(true);
-  await settle();
-  assert.equal(disposed.opened.length, 0);
+  for (const kind of ["design", "pick", "legacy-design"] as const) {
+    const disposed = activateFrontendApp();
+    const card = kind === "legacy-design"
+      ? disposed.mountCard("design", { contractVersion: 1, withOptions: true })
+      : disposed.mountCard(kind);
+    card.handle.dispose();
+    disposed.claimCalls[0]!.resolve(true);
+    await settle();
+    assert.equal(disposed.opened.length, 0, `${kind} disposed`);
 
-  const aborted = activateFrontendApp();
-  const abortedCard = aborted.mountCard("design");
-  abortedCard.controller.abort();
-  aborted.claimCalls[0]!.resolve(true);
-  await settle();
-  assert.equal(aborted.opened.length, 0);
+    const aborted = activateFrontendApp();
+    const abortedCard = kind === "legacy-design"
+      ? aborted.mountCard("design", { contractVersion: 1, withOptions: true })
+      : aborted.mountCard(kind);
+    abortedCard.controller.abort();
+    aborted.claimCalls[0]!.resolve(true);
+    await settle();
+    assert.equal(aborted.opened.length, 0, `${kind} aborted`);
+  }
 });
 
 test("a rejected claim leaves the design card mounting, answering and submitting", async () => {

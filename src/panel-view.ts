@@ -202,7 +202,5 @@ export function registerPanel(ctx: PluginFrontendContext, icon: string): () => v
     },
   });
   ctx.placeAction({ id: `${PANEL_ID}-top-bar`, actionId: PANEL_ID, location: "top-bar", sessions: ["teaching"] });
-  return () => {
-    panel.open();
-  };
+  return () => panel.open();
 }

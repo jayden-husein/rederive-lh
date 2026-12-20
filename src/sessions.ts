@@ -124,7 +124,9 @@ export class SessionStore {
       const current = await this.load();
       const next = structuredClone(current);
       const result = fn(next);
-      await writeFileAtomic(this.file, `${JSON.stringify(next, null, 2)}\n`);
+      const text = `${JSON.stringify(next, null, 2)}\n`;
+      if (text === `${JSON.stringify(current, null, 2)}\n`) return result;
+      await writeFileAtomic(this.file, text);
       this.cache = next;
       return result;
     });
@@ -196,16 +198,12 @@ export class SessionStore {
 
   /**
    * True the first time this chat asks for the panel to open by itself, false after.
-   * The claim is saved before returning true and never written again once saved.
+   * The claim is saved before returning true; a later false claim does not rewrite the file.
    */
   async claimPanelOpen(chatId: string): Promise<boolean> {
-    return this.serialize(async () => {
-      const current = await this.load();
-      if (current.chats[chatId]?.panelAutoOpened) return false;
-      const next = structuredClone(current);
-      next.chats[chatId] = { ...next.chats[chatId], panelAutoOpened: true, updatedAt: this.now().toISOString() };
-      await writeFileAtomic(this.file, `${JSON.stringify(next, null, 2)}\n`);
-      this.cache = next;
+    return this.mutate((data) => {
+      if (data.chats[chatId]?.panelAutoOpened) return false;
+      data.chats[chatId] = { ...data.chats[chatId], panelAutoOpened: true, updatedAt: this.now().toISOString() };
       return true;
     });
   }
