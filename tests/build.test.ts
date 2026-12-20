@@ -99,6 +99,7 @@ test("backend registers the worker, tools, instructions and frontend operations"
     "clear-start",
     "dismiss-update-notice",
     "get-log",
+    "get-panel",
     "get-settings",
     "get-update-notice",
     "pending-start",
@@ -112,6 +113,7 @@ test("backend registers the worker, tools, instructions and frontend operations"
   assert.equal(cleanups.length, 0, "no daily timer is registered");
   assert.deepEqual(intervals, [], "activation registers no interval timer");
   assert.deepEqual(await handlers.get("get-log")!({ chatId: "c" }), { repoName: null, path: null, text: "", archived: [] });
+  assert.deepEqual(await handlers.get("get-panel")!({ chatId: "c" }), { repoName: null, problem: null, constraints: [] });
   assert.equal(await handlers.get("pending-start")!({ chatId: "c" }), null);
   await assert.rejects(Promise.resolve(handlers.get("clear-start")!({ chatId: "c" })), /stamp is required/);
 
@@ -178,6 +180,7 @@ test("frontend registers the tool cards, settings page and the top-bar actions",
   const renderers: string[] = [];
   const actions: { id: string; shortcut?: { defaultBinding?: string } }[] = [];
   const placements: { actionId: string; location: string; sessions?: string[] }[] = [];
+  const sidePanels: { id: string; title: string }[] = [];
   let settingsMount: ((container: unknown, signal: AbortSignal) => unknown) | null = null;
   let settingsRows: { key: string }[] = [];
   const buttons: string[] = [];
@@ -189,6 +192,9 @@ test("frontend registers the tool cards, settings page and the top-bar actions",
     registerQuestionRenderer: (r: any) => (questionRenderers.push(r), () => {}),
     registerAction: (a: any) => (actions.push(a), () => {}),
     placeAction: (p: any) => (placements.push(p), () => {}),
+    registerSidePanel: (p: { id: string; title: string }) => (
+      sidePanels.push(p), { open: () => ({ dispose: () => {} }), dispose: () => {} }
+    ),
     registerSettings: (mount: any) => ((settingsMount = mount), () => {}),
     registerSubmissionInterceptor: (i: { id: string }) => (interceptors.push(i), () => {}),
     call: async (name: string) =>
@@ -222,11 +228,14 @@ test("frontend registers the tool cards, settings page and the top-bar actions",
   assert.deepEqual(actions.map((a) => [a.id, a.shortcut?.defaultBinding]), [
     ["rederive-repo", "mod+shift+r"],
     ["rederive-log", undefined],
+    ["rederive-panel", undefined],
   ]);
   assert.deepEqual(placements.map((p) => [p.actionId, p.location, p.sessions]), [
     ["rederive-repo", "top-bar", ["teaching"]],
     ["rederive-log", "top-bar", ["teaching"]],
+    ["rederive-panel", "top-bar", ["teaching"]],
   ]);
+  assert.deepEqual(sidePanels.map((p) => [p.id, p.title]), [["rederive-panel", "Rederive panel"]]);
 });
 
 test("after the button, the next teaching message gets the restart note, cleared once accepted", async () => {
@@ -241,6 +250,7 @@ test("after the button, the next teaching message gets the restart note, cleared
     registerQuestionRenderer: () => () => {},
     registerAction: () => () => {},
     placeAction: () => () => {},
+    registerSidePanel: () => ({ open: () => ({ dispose: () => {} }), dispose: () => {} }),
     registerSettings: () => () => {},
     onNotification: () => () => {},
     registerSubmissionInterceptor: (i: any) => ((interceptor = i), () => {}),

@@ -13,8 +13,10 @@ import { registerDesignCards } from "./design-view.ts";
 import { sourceFromDraft } from "./draft.ts";
 import {
   DEFAULT_REPO_HAS_TOKEN,
+  errorMessage,
   LOG_ACTION_NAME,
   MAX_SOURCE_CHARS,
+  NO_REPO_MESSAGE,
   OPERATIONS,
   restartNote,
   withoutCredentials,
@@ -22,6 +24,7 @@ import {
   type PendingStart,
   type StartRederiveResult,
 } from "./names.ts";
+import { registerPanel } from "./panel-view.ts";
 // Type-only: settings.ts is Node code and must stay out of the browser bundle.
 import type { DefaultMode, Settings } from "./settings.ts";
 
@@ -57,10 +60,6 @@ const ICON =
 
 const LOG_ICON =
   '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/></svg>';
-
-function errorMessage(error: unknown): string {
-  return error instanceof Error ? error.message : String(error);
-}
 
 function registerCards(ctx: PluginFrontendContext): void {
   for (const toolName of RENDERED_TOOLS) {
@@ -359,7 +358,7 @@ function openLogDialog(ctx: PluginFrontendContext, chatId: string): void {
           .then((log) => {
             if (signal.aborted) return;
             if (!log.path) {
-              where.textContent = "No repo is open in this chat. Use “Rederive this repo” first.";
+              where.textContent = NO_REPO_MESSAGE;
               return;
             }
             // textContent only: the log holds model-written notes, never rendered as HTML.
@@ -448,6 +447,7 @@ export function activate(ctx: PluginFrontendContext): void {
   registerSettingsPage(ctx, settings);
   registerStartAction(ctx, settings);
   registerLogAction(ctx);
+  registerPanel(ctx, ICON);
   registerRestartNote(ctx);
   // One-time notice, decided in the backend at activation.
   void ctx

@@ -1,0 +1,326 @@
+// Ticket #7: the Rederive panel in the browser, through the frontend's activation and the
+// host calls a side panel makes, on the stand-in DOM.
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import { test } from "node:test";
+import { fileURLToPath } from "node:url";
+import type { PluginFrontendContext, PluginSidePanelContext } from "learnharness-plugin-api";
+import { activate } from "../src/main.ts";
+import { OPERATIONS, PANEL_REFRESH_TOPIC } from "../src/names.ts";
+import { FakeDocument, type FakeElement } from "./fake-dom.ts";
+
+const NO_REPO = "No repo is open in this chat. Use “Rederive this repo” first.";
+const SETTINGS = { defaultMode: "auto", defaultRepo: "" };
+
+/** Let every promise that is ready run. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+interface PendingPanelCall {
+  input: unknown;
+  resolve: (value: unknown) => void;
+  reject: (error: Error) => void;
+}
+
+/** Activate the frontend, capturing its side panel, actions and host listeners. */
+function activateFrontend() {
+  let panelDef: {
+    id: string;
+    title: string;
+    mount(container: HTMLElement, context: PluginSidePanelContext): void | (() => void);
+  } | null = null;
+  const opened: unknown[] = [];
+  const actions: { id: string; name: string; disabled?: unknown; run: (context: any) => unknown }[] = [];
+  const placements: { actionId: string; location: string; sessions?: string[] }[] = [];
+  const appListeners: ((event: any) => void)[] = [];
+  const notificationListeners: ((event: any) => void)[] = [];
+  const resyncListeners: (() => void)[] = [];
+  const panelCalls: PendingPanelCall[] = [];
+  const ctx = {
+    signal: new AbortController().signal,
+    call: (operation: string, input?: unknown) => {
+      if (operation === OPERATIONS.getUpdateNotice) return Promise.resolve(false);
+      if (operation === OPERATIONS.getSettings) return Promise.resolve({ ...SETTINGS });
+      if (operation === OPERATIONS.getPanel) {
+        return new Promise<unknown>((resolve, reject) => panelCalls.push({ input, resolve, reject }));
+      }
+      return Promise.reject(new Error(`not faked: ${operation}`));
+    },
+    registerSidePanel: (def: typeof panelDef) => {
+      panelDef = def;
+      return {
+        open: (target?: unknown) => {
+          opened.push(target);
+          return { dispose: () => undefined };
+        },
+        dispose: () => undefined,
+      };
+    },
+    registerAction: (action: (typeof actions)[number]) => {
+      actions.push(action);
+      return () => undefined;
+    },
+    placeAction: (placement: (typeof placements)[number]) => {
+      placements.push(placement);
+      return () => undefined;
+    },
+    registerSettings: () => () => undefined,
+    registerSubmissionInterceptor: () => () => undefined,
+    registerToolRenderer: () => () => undefined,
+    registerQuestionRenderer: () => () => undefined,
+    onAppEvent: (listener: (event: any) => void) => {
+      appListeners.push(listener);
+      return () => {
+        const at = appListeners.indexOf(listener);
+        if (at !== -1) appListeners.splice(at, 1);
+      };
+    },
+    onNotification: (listener: (event: any) => void) => {
+      notificationListeners.push(listener);
+      return () => {
+        const at = notificationListeners.indexOf(listener);
+        if (at !== -1) notificationListeners.splice(at, 1);
+      };
+    },
+    onResync: (listener: () => void) => {
+      resyncListeners.push(listener);
+      return () => {
+        const at = resyncListeners.indexOf(listener);
+        if (at !== -1) resyncListeners.splice(at, 1);
+      };
+    },
+    ui: {},
+  };
+  activate(ctx as unknown as PluginFrontendContext);
+  const panel = () => {
+    assert.ok(panelDef, "a side panel registered");
+    return panelDef!;
+  };
+  const mount = (chatId = "c1", kind = "teaching") => {
+    const doc = new FakeDocument();
+    const container = doc.createElement("div");
+    const controller = new AbortController();
+    const context = {
+      surface: "session",
+      sessionId: chatId,
+      kind,
+      surfaceTarget: {},
+      signal: controller.signal,
+      view: {},
+    };
+    const cleanup = panel().mount(container as unknown as HTMLElement, context as unknown as PluginSidePanelContext);
+    return { container, controller, cleanup };
+  };
+  const fireAppEvent = (event: object) => {
+    for (const listener of [...appListeners]) listener(event);
+  };
+  const fireNotification = (event: object) => {
+    for (const listener of [...notificationListeners]) listener(event);
+  };
+  const fireResync = () => {
+    for (const listener of [...resyncListeners]) listener();
+  };
+  return {
+    panel,
+    opened,
+    actions,
+    placements,
+    panelCalls,
+    mount,
+    fireAppEvent,
+    fireNotification,
+    fireResync,
+    appListeners,
+    notificationListeners,
+    resyncListeners,
+  };
+}
+
+function collectText(node: FakeElement): string {
+  return node.textContent + node.children.map(collectText).join("\n");
+}
+
+test("the Rederive panel action sits in every teaching chat's top bar and opens the registered panel", () => {
+  const app = activateFrontend();
+  const panel = app.panel();
+  assert.equal(panel.title, "Rederive panel");
+  const action = app.actions.find((a) => a.name === "Rederive panel");
+  assert.ok(action, "a Rederive panel action");
+  assert.equal((action.disabled as (context: object) => boolean)({ kind: "teaching" }), false);
+  assert.equal((action.disabled as (context: object) => boolean)({ kind: "practice" }), true);
+  assert.ok(app.placements.some((p) => p.actionId === action.id && p.location === "top-bar" && p.sessions?.[0] === "teaching"));
+  // The old log button stays for now.
+  assert.ok(app.actions.some((a) => a.name === "Show rederive log"));
+  const target = {};
+  action.run({ placement: "top-bar", surface: "session", sessionId: "c1", kind: "teaching", surfaceTarget: target, view: {} });
+  assert.deepEqual(app.opened, [target]);
+  action.run({ placement: "top-bar", surface: "session", sessionId: "c1", kind: "practice", surfaceTarget: target, view: {} });
+  assert.equal(app.opened.length, 1);
+});
+
+test("with no repo open the panel says to use Rederive this repo first", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  assert.equal(app.panelCalls.length, 1);
+  assert.deepEqual(app.panelCalls[0]!.input, { chatId: "c1" });
+  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [] });
+  await settle();
+  assert.ok(collectText(container).includes(NO_REPO));
+});
+
+test("the panel shows the problem title, text and constraints as plain text", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: { title: "<b>Title</b>", text: "<img src=x> Problem text" },
+    constraints: ["<i>Constraint</i> one", "Constraint two"],
+  });
+  await settle();
+  const text = collectText(container);
+  assert.match(text, /Current problem/);
+  assert.match(text, /Constraints so far/);
+  assert.ok(text.includes("<b>Title</b>"), "title is literal text, not HTML");
+  assert.ok(text.includes("<img src=x> Problem text"));
+  assert.ok(text.includes("<i>Constraint</i> one"));
+  assert.ok(text.includes("Constraint two"));
+  assert.equal(container.findAll("b").length, 0);
+  assert.equal(container.findAll("img").length, 0);
+  assert.equal(container.findAll("i").length, 0);
+});
+
+test("the panel says no problem running and no constraints yet when there are none", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [] });
+  await settle();
+  const text = collectText(container);
+  assert.match(text, /No problem running/);
+  assert.match(text, /No constraints yet\./);
+});
+
+test("the panel refetches on this chat's record and turn changes and on resync", async () => {
+  const app = activateFrontend();
+  app.mount("c1");
+  assert.equal(app.panelCalls.length, 1);
+  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [] });
+  await settle();
+
+  app.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  assert.equal(app.panelCalls.length, 2);
+  app.fireAppEvent({ type: "turn-started", chatId: "c1" });
+  assert.equal(app.panelCalls.length, 3);
+  app.fireAppEvent({ type: "turn-settled", chatId: "c1" });
+  assert.equal(app.panelCalls.length, 4);
+  // Another chat's event is ignored.
+  app.fireAppEvent({ type: "record-changed", chatId: "other" });
+  app.fireAppEvent({ type: "turn-settled", chatId: "other" });
+  assert.equal(app.panelCalls.length, 4);
+  app.fireResync();
+  assert.equal(app.panelCalls.length, 5);
+});
+
+test("a repo-change notification for this chat refetches the panel", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [] });
+  await settle();
+  assert.match(collectText(container), /No repo is open/);
+
+  app.fireNotification({ pluginId: "rederive-lh", topic: PANEL_REFRESH_TOPIC, data: { chatId: "c1" } });
+  assert.equal(app.panelCalls.length, 2);
+  // Another chat, another topic, or a malformed payload is ignored.
+  app.fireNotification({ pluginId: "rederive-lh", topic: PANEL_REFRESH_TOPIC, data: { chatId: "other" } });
+  app.fireNotification({ pluginId: "rederive-lh", topic: "other-topic", data: { chatId: "c1" } });
+  app.fireNotification({ pluginId: "rederive-lh", topic: PANEL_REFRESH_TOPIC, data: null });
+  assert.equal(app.panelCalls.length, 2);
+
+  app.panelCalls[1]!.resolve({
+    repoName: "tiny",
+    problem: { title: "New repo title", text: "New repo text" },
+    constraints: [],
+  });
+  await settle();
+  assert.match(collectText(container), /New repo title/);
+});
+
+test("a late older reply never replaces a newer one", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  assert.equal(app.panelCalls.length, 2);
+  app.panelCalls[1]!.resolve({
+    repoName: "tiny",
+    problem: { title: "Newer title", text: "Newer text" },
+    constraints: [],
+  });
+  await settle();
+  assert.match(collectText(container), /Newer title/);
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: { title: "Older title", text: "Older text" },
+    constraints: [],
+  });
+  await settle();
+  const text = collectText(container);
+  assert.match(text, /Newer title/);
+  assert.doesNotMatch(text, /Older title/);
+});
+
+test("a failed refresh keeps the last content; a failed first load shows the error", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.reject(new Error("first load failed"));
+  await settle();
+  assert.match(collectText(container), /first load failed/);
+
+  // Recovering on a later refresh replaces the error with the panel content.
+  app.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  app.panelCalls[1]!.resolve({
+    repoName: "tiny",
+    problem: { title: "Kept title", text: "Kept text" },
+    constraints: ["Kept constraint"],
+  });
+  await settle();
+  assert.match(collectText(container), /Kept title/);
+  app.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  app.panelCalls[2]!.reject(new Error("refresh failed"));
+  await settle();
+  const text = collectText(container);
+  assert.match(text, /Kept title/);
+  assert.match(text, /Kept constraint/);
+  assert.doesNotMatch(text, /refresh failed/);
+});
+
+test("unmounting cleans up listeners and ignores late replies", async () => {
+  const app = activateFrontend();
+  const { container, cleanup } = app.mount("c1");
+  assert.equal(app.panelCalls.length, 1);
+  cleanup?.();
+  assert.equal(app.appListeners.length, 0);
+  assert.equal(app.notificationListeners.length, 0);
+  app.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  app.fireNotification({ pluginId: "rederive-lh", topic: PANEL_REFRESH_TOPIC, data: { chatId: "c1" } });
+  app.fireResync();
+  assert.equal(app.panelCalls.length, 1, "no refetch after unmount");
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: { title: "Late title", text: "Late text" },
+    constraints: [],
+  });
+  await settle();
+  assert.doesNotMatch(collectText(container), /Late title/);
+});
+
+test("panel styles use host theme tokens, one column and wrapping", () => {
+  const css = readFileSync(join(dirname(dirname(fileURLToPath(import.meta.url))), "src", "styles.css"), "utf8");
+  const block = css.slice(css.indexOf(".rederive-panel"));
+  assert.ok(css.includes(".rederive-panel"), "panel styles exist");
+  assert.match(block, /flex-direction:\s*column/);
+  assert.match(block, /overflow-wrap:\s*anywhere/);
+  assert.match(block, /padding:\s*1rem/);
+  assert.match(block, /box-sizing:\s*border-box/);
+  assert.match(block, /list-style:\s*disc/);
+  assert.match(block, /var\(--foreground/);
+  assert.match(block, /var\(--muted-foreground/);
+});
