@@ -8,7 +8,6 @@ import {
   readConfidence,
   readGrade,
   type Confidence,
-  type DesignGrade,
 } from "./design-card.ts";
 import type { StoredMap } from "./map.ts";
 import { TOOL_NAMES, type PanelAttempt, type PanelView } from "./names.ts";
@@ -20,7 +19,7 @@ interface Card {
   problemId: string;
   constraintsGiven: number;
   payload: Record<string, unknown>;
-  toolCallId: string | null;
+  questionId: string | null;
 }
 
 interface RawAttempt {
@@ -28,10 +27,8 @@ interface RawAttempt {
   text: string;
   letter: string | null;
   confidence: Confidence | null;
-  outcome: GradingOutcome;
+  outcome: Record<string, unknown> | null;
 }
-
-type GradingOutcome = { result: unknown } | { error: string } | undefined;
 
 function asRecord(value: unknown): Record<string, unknown> | null {
   return typeof value === "object" && value !== null && !Array.isArray(value) ? (value as Record<string, unknown>) : null;
@@ -59,9 +56,8 @@ function cardPayload(entry: unknown): Card | null {
   const { problemId, constraintsGiven } = payload;
   if (typeof problemId !== "string" || !problemId) return null;
   if (typeof constraintsGiven !== "number" || !Number.isInteger(constraintsGiven) || constraintsGiven < 0) return null;
-  const occurrence = asRecord(e.occurrence);
-  const toolCallId = occurrence && typeof occurrence.toolCallId === "string" && occurrence.toolCallId ? occurrence.toolCallId : null;
-  return { typeId: e.typeId, problemId, constraintsGiven, payload, toolCallId };
+  const questionId = typeof e.questionId === "string" && e.questionId ? e.questionId : null;
+  return { typeId: e.typeId, problemId, constraintsGiven, payload, questionId };
 }
 
 /** Cards in one assistant message, in content-index order. */
@@ -77,41 +73,20 @@ function cardsIn(message: Record<string, unknown>): unknown[] {
     .map((key) => questions[key]);
 }
 
-/** The saved grading outcome, rebuilt from its allowed fields; never the raw grading object. */
-function parseOutcome(value: unknown): GradingOutcome {
-  const grading = asRecord(value);
-  if (!grading) return undefined;
-  if ("result" in grading) return { result: grading.result };
-  if (typeof grading.error === "string") return { error: grading.error };
-  return undefined;
-}
-
-function cardOptions(payload: Record<string, unknown>): { letter: string; text: string }[] | null {
-  const raw = payload.options;
-  if (!Array.isArray(raw) || raw.length === 0) return null;
-  const options: { letter: string; text: string }[] = [];
-  for (const item of raw) {
-    const option = asRecord(item);
-    if (!option || typeof option.letter !== "string" || !option.letter || typeof option.text !== "string" || !option.text) return null;
-    options.push({ letter: option.letter, text: option.text });
-  }
-  return options;
-}
-
 /** The learner's answer from one matched result, or null when it isn't a valid saved answer. */
 function parseAnswer(card: Card, details: Record<string, unknown>): { text: string; letter: string | null; confidence: Confidence | null } | null {
   const answer = asRecord(details.answer);
   if (!answer) return null;
   const confidence = readConfidence(answer);
-  if (answer.confidence !== undefined && answer.confidence !== null && confidence === null) return null;
   const rawOptions = card.payload.options;
-  const hasOptions = card.typeId === PICK_QUESTION.typeId || (Array.isArray(rawOptions) && rawOptions.length > 0);
-  if (hasOptions) {
-    const options = cardOptions(card.payload);
-    if (!options || typeof answer.choice !== "string" || !answer.choice) return null;
-    const picked = options.find((option) => option.letter === answer.choice);
-    if (!picked) return null;
-    return { text: picked.text, letter: picked.letter, confidence };
+  const isPick = card.typeId === PICK_QUESTION.typeId || (Array.isArray(rawOptions) && rawOptions.length > 0);
+  if (isPick) {
+    if (typeof answer.choice !== "string" || !answer.choice) return null;
+    const picked = Array.isArray(rawOptions)
+      ? rawOptions.map((item) => asRecord(item)).find((option) => option?.letter === answer.choice)
+      : null;
+    if (!picked || typeof picked.text !== "string" || !picked.text) return null;
+    return { text: picked.text, letter: answer.choice, confidence };
   }
   if (typeof answer.design !== "string" || !answer.design.trim()) return null;
   return { text: answer.design, letter: null, confidence };
@@ -125,10 +100,8 @@ export function panelView(record: unknown, map: StoredMap, repoName: string, rep
   let currentId: string | null = null;
   let constraintsUsed = 0;
   let rawAttempts: RawAttempt[] = [];
-  // A card is matched to its answer by tool-call id. Reused or missing ids can't be matched safely.
+  // A card is matched to its answer by question id; the host makes it unique.
   const pending = new Map<string, Card>();
-  const seenCardIds = new Set<string>();
-  const repeatedCardIds = new Set<string>();
 
   const clearCurrent = () => {
     currentId = null;
@@ -147,21 +120,14 @@ export function panelView(record: unknown, map: StoredMap, repoName: string, rep
       for (const entry of cardsIn(message)) {
         const card = cardPayload(entry);
         if (!card || !decisions.has(card.problemId)) continue;
-        if (currentId !== card.problemId) {
+        if (currentId === card.problemId) {
+          constraintsUsed = Math.max(constraintsUsed, card.constraintsGiven);
+        } else {
           clearCurrent();
           currentId = card.problemId;
           constraintsUsed = card.constraintsGiven;
-        } else {
-          constraintsUsed = Math.max(constraintsUsed, card.constraintsGiven);
         }
-        if (card.toolCallId === null) continue;
-        if (seenCardIds.has(card.toolCallId)) {
-          repeatedCardIds.add(card.toolCallId);
-          pending.delete(card.toolCallId);
-        } else {
-          seenCardIds.add(card.toolCallId);
-          pending.set(card.toolCallId, card);
-        }
+        if (card.questionId !== null) pending.set(card.questionId, card);
       }
     } else if (
       message.role === "toolResult"
@@ -174,24 +140,20 @@ export function panelView(record: unknown, map: StoredMap, repoName: string, rep
       message.role === "toolResult"
       && (message.toolName === DESIGN_QUESTION.toolName || message.toolName === PICK_QUESTION.toolName)
     ) {
-      const toolCallId = typeof message.toolCallId === "string" && message.toolCallId ? message.toolCallId : null;
-      if (toolCallId === null || repeatedCardIds.has(toolCallId)) continue;
-      const card = pending.get(toolCallId);
-      if (!card) continue;
-      const expectedTool = card.typeId === PICK_QUESTION.typeId ? PICK_QUESTION.toolName : DESIGN_QUESTION.toolName;
-      if (message.toolName !== expectedTool) continue;
-      pending.delete(toolCallId);
-      if (message.isError === true) continue;
       const details = asRecord(message.details);
-      if (!details || details.kind !== "plugin-question") continue;
+      if (!details || typeof details.questionId !== "string") continue;
+      const card = pending.get(details.questionId);
+      if (!card) continue;
+      pending.delete(details.questionId);
+      if (message.isError === true || details.kind !== "plugin-question") continue;
       const parsed = parseAnswer(card, details);
       if (!parsed) continue;
       rawAttempts.push({
-        id: toolCallId,
+        id: details.questionId,
         text: parsed.text,
         letter: parsed.letter,
         confidence: parsed.confidence,
-        outcome: parseOutcome(details.grading),
+        outcome: asRecord(details.grading),
       });
     }
   }
@@ -205,13 +167,12 @@ export function panelView(record: unknown, map: StoredMap, repoName: string, rep
     .reverse()
     .map((attempt) => {
       const view = gradeView(attempt.outcome, attempt.confidence);
-      const grade: DesignGrade | null = attempt.outcome && "result" in attempt.outcome ? readGrade(attempt.outcome.result) : null;
+      const grade = attempt.outcome && "result" in attempt.outcome ? readGrade(attempt.outcome.result) : null;
       const filtered = grade?.constraint && !constraints.includes(grade.constraint) ? { ...view, detail: null } : view;
       return {
         id: attempt.id,
         text: attempt.text,
         letter: attempt.letter,
-        confidence: attempt.confidence,
         grade: filtered,
       };
     });

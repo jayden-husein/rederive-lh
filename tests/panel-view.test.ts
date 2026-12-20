@@ -210,8 +210,8 @@ test("attempts show the shared verdict wording and color, confidence, and pick l
     problem: { title: "Title", text: "Text" },
     constraints: ["Visible constraint"],
     attempts: [
-      { id: "a2", text: "a table per word", letter: "B", confidence: 70, grade: { badge: "Holds up so far · 70% sure", tone: "good", detail: null } },
-      { id: "a1", text: "keep a list of pages", letter: null, confidence: 90, grade: { badge: "Breaks · 90% sure", tone: "bad", detail: "Breaks on: Visible constraint" } },
+      { id: "a2", text: "a table per word", letter: "B", grade: { badge: "Holds up so far · 70% sure", tone: "good", detail: null } },
+      { id: "a1", text: "keep a list of pages", letter: null, grade: { badge: "Breaks · 90% sure", tone: "bad", detail: "Breaks on: Visible constraint" } },
     ],
   });
   await settle();
@@ -235,7 +235,7 @@ test("HTML-looking attempt text is shown as plain text with its line breaks", as
     repoName: "tiny",
     problem: null,
     constraints: [],
-    attempts: [{ id: "a1", text: answerText, letter: null, confidence: null, grade: { badge: "Not graded", tone: "none", detail: null } }],
+    attempts: [{ id: "a1", text: answerText, letter: null, grade: { badge: "Not graded", tone: "none", detail: null } }],
   });
   await settle();
   const text = collectText(container);
@@ -251,7 +251,7 @@ test("each attempt is a real button that toggles aria-expanded", async () => {
     repoName: "tiny",
     problem: null,
     constraints: [],
-    attempts: [{ id: "a1", text: "long answer", letter: null, confidence: null, grade: { badge: "Not graded", tone: "none", detail: null } }],
+    attempts: [{ id: "a1", text: "long answer", letter: null, grade: { badge: "Not graded", tone: "none", detail: null } }],
   });
   await settle();
   const buttons = container.findAll("button");
@@ -270,7 +270,6 @@ test("an expanded attempt stays expanded and keeps focus when a refresh adds a n
     id,
     text,
     letter: null,
-    confidence: null,
     grade: { badge: "Not graded", tone: "none" as const, detail: null },
   });
   app.panelCalls[0]!.resolve({
@@ -285,6 +284,7 @@ test("an expanded attempt stays expanded and keeps focus when a refresh adds a n
   first.fire("click");
   assert.equal(first.getAttribute("aria-expanded"), "true");
   assert.equal(container.ownerDocument.activeElement, first);
+  container.scrollTop = 120;
 
   app.fireAppEvent({ type: "record-changed", chatId: "c1" });
   assert.equal(app.panelCalls.length, 2);
@@ -300,6 +300,49 @@ test("an expanded attempt stays expanded and keeps focus when a refresh adds a n
   assert.equal(buttons[0]!.getAttribute("aria-expanded"), "false");
   assert.equal(buttons[1]!.getAttribute("aria-expanded"), "true");
   assert.equal(container.ownerDocument.activeElement, buttons[1]);
+  assert.deepEqual(buttons[1]!.focusOptions, { preventScroll: true });
+  assert.equal(container.scrollTop, 120);
+});
+
+test("a redraw does not move focus to an attempt when none had it", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  const view = {
+    repoName: "tiny",
+    problem: { title: "T", text: "P" },
+    constraints: [],
+    attempts: [{ id: "a1", text: "answer", letter: null, grade: { badge: "Not graded", tone: "none" as const, detail: null } }],
+  };
+  app.panelCalls[0]!.resolve(view);
+  await settle();
+  assert.equal(container.ownerDocument.activeElement, null);
+
+  const outside = container.ownerDocument.createElement("button");
+  outside.focus();
+  app.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  app.panelCalls[1]!.resolve({
+    ...view,
+    attempts: [
+      { id: "a2", text: "newer answer", letter: null, grade: { badge: "Not graded", tone: "none", detail: null } },
+      ...view.attempts,
+    ],
+  });
+  await settle();
+  assert.equal(container.ownerDocument.activeElement, outside);
+});
+
+test("Partly holds keeps its shared badge color", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: null,
+    constraints: [],
+    attempts: [{ id: "a1", text: "a queue", letter: null, grade: { badge: "Partly holds · 50% sure", tone: "mid", detail: null } }],
+  });
+  await settle();
+  const badge = container.findAll("span").find((s) => s.className === "rederive-panel-badge")!;
+  assert.equal(badge.style.color, "var(--color-amber-500, #f59e0b)");
 });
 
 test("the panel refetches on this chat's record and turn changes and on resync", async () => {
@@ -431,6 +474,7 @@ test("panel styles use host theme tokens, one column and wrapping", () => {
   assert.match(block, /list-style:\s*disc/);
   assert.match(block, /var\(--foreground/);
   assert.match(block, /var\(--muted-foreground/);
+  assert.match(block, /\.rederive-panel-badge\s*\{[^}]*color:\s*var\(--muted-foreground, #888\)/);
   assert.match(block, /\.rederive-panel-attempt\s*\{/);
   assert.match(block, /aria-expanded="false"/);
   assert.match(block, /-webkit-line-clamp:\s*2/);

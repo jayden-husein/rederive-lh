@@ -8,6 +8,7 @@ import {
   OPERATIONS,
   PANEL_REFRESH_TOPIC,
   PANEL_TITLE,
+  type PanelAttempt,
   type PanelView,
 } from "./names.ts";
 
@@ -25,11 +26,9 @@ function muted(doc: Document, text: string): HTMLElement {
   return p;
 }
 
-function startPanel(container: HTMLElement): HTMLElement {
+function panelRoot(container: HTMLElement): HTMLElement {
   const root = container.ownerDocument.createElement("div");
   root.className = "rederive-panel";
-  container.replaceChildren();
-  container.append(root);
   return root;
 }
 
@@ -43,14 +42,45 @@ function section(doc: Document, heading: string): HTMLElement {
   return s;
 }
 
+function attemptButton(doc: Document, attempt: PanelAttempt, state: RenderState): HTMLButtonElement {
+  const button = doc.createElement("button");
+  button.type = "button";
+  button.className = "rederive-panel-attempt";
+  const expanded = state.expanded.has(attempt.id);
+  button.setAttribute("aria-expanded", expanded ? "true" : "false");
+  button.addEventListener("click", () => {
+    const next = !state.expanded.has(attempt.id);
+    if (next) state.expanded.add(attempt.id);
+    else state.expanded.delete(attempt.id);
+    button.setAttribute("aria-expanded", next ? "true" : "false");
+  });
+  const badge = doc.createElement("span");
+  badge.className = "rederive-panel-badge";
+  badge.textContent = attempt.grade.badge;
+  const color = TONE_COLORS[attempt.grade.tone];
+  if (color) badge.style.color = color;
+  const answer = doc.createElement("span");
+  answer.className = "rederive-panel-answer";
+  answer.textContent = attempt.letter ? `${attempt.letter}. ${attempt.text}` : attempt.text;
+  button.append(badge, answer);
+  if (attempt.grade.detail) {
+    const detail = doc.createElement("span");
+    detail.className = "rederive-panel-detail";
+    detail.textContent = attempt.grade.detail;
+    button.append(detail);
+  }
+  return button;
+}
+
 function renderView(container: HTMLElement, view: PanelView, state: RenderState): void {
   const doc = container.ownerDocument;
   const focusedId = [...state.buttons].find(([, button]) => button === doc.activeElement)?.[0] ?? null;
-  const root = startPanel(container);
+  const root = panelRoot(container);
   state.buttons.clear();
 
   if (view.repoName === null) {
     root.append(muted(doc, NO_REPO_MESSAGE));
+    container.replaceChildren(root);
     return;
   }
 
@@ -87,43 +117,21 @@ function renderView(container: HTMLElement, view: PanelView, state: RenderState)
     const list = doc.createElement("div");
     list.className = "rederive-panel-attempts";
     for (const attempt of view.attempts) {
-      const button = doc.createElement("button");
-      button.type = "button";
-      button.className = "rederive-panel-attempt";
-      const expanded = state.expanded.has(attempt.id);
-      button.setAttribute("aria-expanded", expanded ? "true" : "false");
-      button.addEventListener("click", () => {
-        const next = !state.expanded.has(attempt.id);
-        if (next) state.expanded.add(attempt.id);
-        else state.expanded.delete(attempt.id);
-        button.setAttribute("aria-expanded", next ? "true" : "false");
-      });
-      const badge = doc.createElement("span");
-      badge.className = "rederive-panel-badge";
-      badge.textContent = attempt.grade.badge;
-      const color = TONE_COLORS[attempt.grade.tone];
-      if (color) badge.style.color = color;
-      const answer = doc.createElement("span");
-      answer.className = "rederive-panel-answer";
-      answer.textContent = attempt.letter ? `${attempt.letter}. ${attempt.text}` : attempt.text;
-      button.append(badge, answer);
-      if (attempt.grade.detail) {
-        const detail = doc.createElement("span");
-        detail.className = "rederive-panel-detail";
-        detail.textContent = attempt.grade.detail;
-        button.append(detail);
-      }
+      const button = attemptButton(doc, attempt, state);
       list.append(button);
       state.buttons.set(attempt.id, button);
     }
     attemptsSection.append(list);
   }
   root.append(current, constraints, attemptsSection);
-  if (focusedId !== null) state.buttons.get(focusedId)?.focus();
+  container.replaceChildren(root);
+  if (focusedId !== null) state.buttons.get(focusedId)?.focus({ preventScroll: true });
 }
 
 function renderError(container: HTMLElement, message: string): void {
-  startPanel(container).append(muted(container.ownerDocument, message));
+  const root = panelRoot(container);
+  root.append(muted(container.ownerDocument, message));
+  container.replaceChildren(root);
 }
 
 function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context: PluginSidePanelContext): () => void {
@@ -152,7 +160,9 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
     }
   };
 
-  startPanel(container).append(muted(container.ownerDocument, "Loading…"));
+  const loading = panelRoot(container);
+  loading.append(muted(container.ownerDocument, "Loading…"));
+  container.replaceChildren(loading);
   const offEvent = ctx.onAppEvent((event) => {
     if (event.type === "record-changed" || event.type === "turn-started" || event.type === "turn-settled") {
       if (event.chatId === chatId) void refresh();

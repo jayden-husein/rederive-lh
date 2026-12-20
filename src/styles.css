@@ -103,7 +103,7 @@
 }
 .rederive-panel .rederive-panel-attempt:hover { background: var(--muted, #8881); }
 .rederive-panel .rederive-panel-attempt:focus-visible { outline: 1px solid var(--ring, var(--muted-foreground, #888)); outline-offset: 0; }
-.rederive-panel .rederive-panel-badge { font-family: var(--font-ui, inherit); font-size: 0.8125rem; font-weight: 600; }
+.rederive-panel .rederive-panel-badge { color: var(--muted-foreground, #888); font-family: var(--font-ui, inherit); font-size: 0.8125rem; font-weight: 600; }
 .rederive-panel .rederive-panel-answer {
   display: block;
   width: 100%;

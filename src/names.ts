@@ -79,18 +79,23 @@ export interface PendingStart {
   stamp: string;
 }
 
+/** The answered card's badge wording, tone and constraint line. */
+export interface GradeView {
+  badge: string;
+  tone: "good" | "mid" | "bad" | "none";
+  detail: string | null;
+}
+
 /** One learner attempt on the current problem, built field by field from its saved card and answer. */
 export interface PanelAttempt {
-  /** Stable key from the card's tool-call id, so an expanded attempt stays expanded across refetches. */
+  /** Stable key from the saved question id, so an expanded attempt stays expanded across refetches. */
   id: string;
   /** The learner's design, or the picked option's text. */
   text: string;
   /** The picked option's letter; null for a design answer. */
   letter: string | null;
-  /** The saved confidence, or null when the answer had none. */
-  confidence: number | null;
   /** The answered card's badge wording, tone and constraint line (only when the constraint is in the panel). */
-  grade: { badge: string; tone: "good" | "mid" | "bad" | "none"; detail: string | null };
+  grade: GradeView;
 }
 
 /** What the side panel shows of the current problem; only learner-visible text. */

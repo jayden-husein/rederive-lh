@@ -97,24 +97,25 @@ function oldAnswer(timestamp: number) {
   });
 }
 
-function toolCallIdOf(card: Record<string, unknown>): string {
-  return ((card.lhQuestions as Record<string, { occurrence: { toolCallId: string } }>)["0"]!).occurrence.toolCallId;
+function questionIdOf(card: Record<string, unknown>): string {
+  return (card.lhQuestions as Record<string, { questionId: string }>)["0"]!.questionId;
 }
 
 function answerResult(
   timestamp: number,
   toolName: string,
-  toolCallId: unknown,
+  questionId: string | undefined,
   details: unknown,
   overrides: Record<string, unknown> = {},
 ) {
   nextMessageId++;
+  const detailRecord = typeof details === "object" && details !== null ? (details as Record<string, unknown>) : null;
+  const merged = detailRecord && questionId !== undefined ? { ...detailRecord, questionId } : details;
   return {
     id: `m-${nextMessageId}`,
     role: "toolResult",
     toolName,
-    ...(toolCallId === undefined ? {} : { toolCallId }),
-    details,
+    details: merged,
     isError: false,
     timestamp,
     ...overrides,
@@ -442,7 +443,7 @@ test("malformed chat records skip that card and never throw", async () => {
 
 test("a graded design answer becomes an attempt with the answered card's verdict, detail and confidence", async () => {
   const card = cardMessage(BUILT_MS + 1000, "D1", 1);
-  const id = toolCallIdOf(card);
+  const id = questionIdOf(card);
   const answer = answerResult(
     BUILT_MS + 2000,
     "rederive_ask_design",
@@ -457,14 +458,13 @@ test("a graded design answer becomes an attempt with the answered card's verdict
     id,
     text: "keep a list of pages",
     letter: null,
-    confidence: 90,
     grade: { badge: "Breaks · 90% sure", tone: "bad", detail: "Breaks on: Visible constraint one" },
   }]);
 });
 
 test("an ungraded attempt reads Not graded", async () => {
   const card = cardMessage(BUILT_MS + 1000, "D1", 1);
-  const id = toolCallIdOf(card);
+  const id = questionIdOf(card);
   const answer = answerResult(
     BUILT_MS + 2000,
     "rederive_ask_design",
@@ -480,7 +480,7 @@ test("an ungraded attempt reads Not graded", async () => {
 
 test("an attempt saved without a confidence has no confidence text", async () => {
   const card = cardMessage(BUILT_MS + 1000, "D1", 1);
-  const id = toolCallIdOf(card);
+  const id = questionIdOf(card);
   const answer = answerResult(
     BUILT_MS + 2000,
     "rederive_ask_design",
@@ -492,7 +492,6 @@ test("an attempt saved without a confidence has no confidence text", async () =>
     id,
     text: "a queue",
     letter: null,
-    confidence: null,
     grade: { badge: "Holds up so far", tone: "good", detail: null },
   });
 });
@@ -500,6 +499,7 @@ test("an attempt saved without a confidence has no confidence text", async () =>
 test("a pick attempt shows the picked option's letter and text from its card", async () => {
   const card = cardMessage(BUILT_MS + 1000, "D1", 1, {
     typeId: "rederive-pick",
+    questionId: "q-pick",
     input: {
       question: "Pick one",
       payload: {
@@ -516,22 +516,21 @@ test("a pick attempt shows the picked option's letter and text from its card", a
   const answer = answerResult(
     BUILT_MS + 2000,
     "rederive_ask_pick",
-    "t-pick",
+    "q-pick",
     answeredDetails({ choice: "B", confidence: 70 }, { grading: graded("holds", null, null) }),
   );
   const { getPanel } = await setup({ messages: [card, answer] });
   assert.deepEqual((await getPanel()).attempts, [{
-    id: "t-pick",
+    id: "q-pick",
     text: "a table per word",
     letter: "B",
-    confidence: 70,
     grade: { badge: "Holds up so far · 70% sure", tone: "good", detail: null },
   }]);
 });
 
 test("a closed or unanswered card is not an attempt", async () => {
   const closed = cardMessage(BUILT_MS + 1000, "D1", 1);
-  const closedId = toolCallIdOf(closed);
+  const closedId = questionIdOf(closed);
   const unanswered = cardMessage(BUILT_MS + 3000, "D1", 1);
   const dismissed = answerResult(BUILT_MS + 2000, "rederive_ask_design", closedId, {
     kind: "plugin-question-cancelled",
@@ -553,20 +552,20 @@ test("attempts are listed newest first", async () => {
   const { getPanel } = await setup({
     messages: [
       first,
-      answerResult(BUILT_MS + 2000, "rederive_ask_design", toolCallIdOf(first), answeredDetails({ design: "first attempt" })),
+      answerResult(BUILT_MS + 2000, "rederive_ask_design", questionIdOf(first), answeredDetails({ design: "first attempt" })),
       second,
-      answerResult(BUILT_MS + 4000, "rederive_ask_design", toolCallIdOf(second), answeredDetails({ design: "second attempt" })),
+      answerResult(BUILT_MS + 4000, "rederive_ask_design", questionIdOf(second), answeredDetails({ design: "second attempt" })),
     ],
   });
   const attempts = (await getPanel()).attempts;
   assert.deepEqual(attempts.map((attempt: { text: string }) => attempt.text), ["second attempt", "first attempt"]);
-  assert.deepEqual(attempts.map((attempt: { id: string }) => attempt.id), [toolCallIdOf(second), toolCallIdOf(first)]);
+  assert.deepEqual(attempts.map((attempt: { id: string }) => attempt.id), [questionIdOf(second), questionIdOf(first)]);
 });
 
 test("logging or skipping the current problem clears its attempts", async () => {
   for (const toolName of ["rederive_log_problem", "rederive_skip_problem"]) {
     const card = cardMessage(BUILT_MS + 1000, "D1", 1);
-    const answer = answerResult(BUILT_MS + 2000, "rederive_ask_design", toolCallIdOf(card), answeredDetails({ design: "an attempt" }));
+    const answer = answerResult(BUILT_MS + 2000, "rederive_ask_design", questionIdOf(card), answeredDetails({ design: "an attempt" }));
     const log = toolResult(BUILT_MS + 3000, toolName, { id: "D1", skipped: toolName === "rederive_skip_problem", nextProblemId: "D2" });
     const { getPanel } = await setup({ messages: [card, answer, log] });
     assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [] }, toolName);
@@ -578,7 +577,7 @@ test("a skipped problem that comes back, or a problem run again, starts with no 
   const skipped = await setup({
     messages: [
       first,
-      answerResult(BUILT_MS + 2000, "rederive_ask_design", toolCallIdOf(first), answeredDetails({ design: "old attempt" })),
+      answerResult(BUILT_MS + 2000, "rederive_ask_design", questionIdOf(first), answeredDetails({ design: "old attempt" })),
       toolResult(BUILT_MS + 3000, "rederive_skip_problem", { id: "D1", skipped: true, nextProblemId: "D2" }),
       cardMessage(BUILT_MS + 4000, "D1", 1),
     ],
@@ -588,7 +587,7 @@ test("a skipped problem that comes back, or a problem run again, starts with no 
   const runAgain = await setup({
     messages: [
       first,
-      answerResult(BUILT_MS + 2000, "rederive_ask_design", toolCallIdOf(first), answeredDetails({ design: "old attempt" })),
+      answerResult(BUILT_MS + 2000, "rederive_ask_design", questionIdOf(first), answeredDetails({ design: "old attempt" })),
       cardMessage(BUILT_MS + 3000, "D2", 1),
       cardMessage(BUILT_MS + 4000, "D1", 1),
     ],
@@ -601,7 +600,7 @@ test("attempts from before the current map or repo switch never show", async () 
   const oldMapAnswer = answerResult(
     BUILT_MS - 4000,
     "rederive_ask_design",
-    toolCallIdOf(oldMapCard),
+    questionIdOf(oldMapCard),
     answeredDetails({ design: "old map attempt" }, { grading: graded("holds", null, null) }),
   );
   const beforeMap = await setup({
@@ -615,7 +614,7 @@ test("attempts from before the current map or repo switch never show", async () 
   const oldRepoAnswer = answerResult(
     BUILT_MS + 2000,
     "rederive_ask_design",
-    toolCallIdOf(oldRepoCard),
+    questionIdOf(oldRepoCard),
     answeredDetails({ design: "old repo attempt" }, { grading: graded("holds", null, null) }),
   );
   const beforeSwitch = await setup({
@@ -625,9 +624,9 @@ test("attempts from before the current map or repo switch never show", async () 
   assert.deepEqual((await beforeSwitch.getPanel()).attempts, []);
 });
 
-test("malformed answers and repeated or missing toolCallIds are skipped and never throw", async () => {
+test("malformed answers and missing questionIds are skipped and never throw", async () => {
   const good = cardMessage(BUILT_MS + 1000, "D1", 1);
-  const goodId = toolCallIdOf(good);
+  const goodId = questionIdOf(good);
   const goodAnswer = answerResult(
     BUILT_MS + 2000,
     "rederive_ask_design",
@@ -635,31 +634,186 @@ test("malformed answers and repeated or missing toolCallIds are skipped and neve
     answeredDetails({ design: "kept", confidence: 50 }, { grading: graded("holds", null, null) }),
   );
   const noIdCard = cardMessage(BUILT_MS + 3000, "D1", 1, {
-    occurrence: { messageId: "m-noid", contentIndex: 0, toolName: "rederive_ask_design" },
+    questionId: undefined,
+    occurrence: { messageId: "m-noid", contentIndex: 0, toolCallId: "t-noid", toolName: "rederive_ask_design" },
   });
-  const noIdAnswer = answerResult(BUILT_MS + 4000, "rederive_ask_design", undefined, answeredDetails({ design: "no id" }));
-  const dup1 = cardMessage(BUILT_MS + 5000, "D1", 1, {
-    occurrence: { messageId: "m-dup1", contentIndex: 0, toolCallId: "dup", toolName: "rederive_ask_design" },
+  const noIdAnswer = answerResult(BUILT_MS + 4000, "rederive_ask_design", undefined, {
+    kind: "plugin-question",
+    answer: { design: "no question id" },
+    answeredAt: "2026-11-20T10:01:00.000Z",
   });
-  const dup2 = cardMessage(BUILT_MS + 6000, "D1", 1, {
-    occurrence: { messageId: "m-dup2", contentIndex: 0, toolCallId: "dup", toolName: "rederive_ask_design" },
+  const badCard = cardMessage(BUILT_MS + 5000, "D1", 1, { questionId: "q-bad" });
+  const badAnswer = answerResult(BUILT_MS + 6000, "rederive_ask_design", "q-bad", answeredDetails({ design: 42 }));
+  const nullDetails = answerResult(BUILT_MS + 7000, "rederive_ask_design", "q-bad", null);
+  const missingQuestionId = toolResult(BUILT_MS + 8000, "rederive_ask_design", {
+    kind: "plugin-question",
+    answer: { design: "no qid" },
+    answeredAt: "2026-11-20T10:01:00.000Z",
   });
-  const dupAnswer = answerResult(BUILT_MS + 7000, "rederive_ask_design", "dup", answeredDetails({ design: "repeated id" }));
-  const badCard = cardMessage(BUILT_MS + 8000, "D1", 1, {
-    occurrence: { messageId: "m-bad", contentIndex: 0, toolCallId: "bad", toolName: "rederive_ask_design" },
-  });
-  const badAnswer = answerResult(BUILT_MS + 9000, "rederive_ask_design", "bad", answeredDetails({ design: 42 }));
   const { getPanel } = await setup({
-    messages: [good, goodAnswer, noIdCard, noIdAnswer, dup1, dup2, dupAnswer, badCard, badAnswer],
+    messages: [good, goodAnswer, noIdCard, noIdAnswer, badCard, badAnswer, nullDetails, missingQuestionId],
   });
   const attempts = (await getPanel()).attempts;
   assert.deepEqual(attempts.map((attempt: { id: string }) => attempt.id), [goodId]);
   assert.equal(attempts[0].text, "kept");
 });
 
+test("a saved confidence outside the stops is ignored like the answered card", async () => {
+  const card = cardMessage(BUILT_MS + 1000, "D1", 1);
+  const id = questionIdOf(card);
+  const answer = answerResult(
+    BUILT_MS + 2000,
+    "rederive_ask_design",
+    id,
+    answeredDetails({ design: "a queue", confidence: 42 }, { grading: graded("holds", null, null) }),
+  );
+  const { getPanel } = await setup({ messages: [card, answer] });
+  assert.deepEqual((await getPanel()).attempts, [{
+    id,
+    text: "a queue",
+    letter: null,
+    grade: { badge: "Holds up so far", tone: "good", detail: null },
+  }]);
+});
+
+test("one bad option elsewhere on a pick card does not drop the picked attempt", async () => {
+  const card = cardMessage(BUILT_MS + 1000, "D1", 1, {
+    typeId: "rederive-pick",
+    questionId: "q-bad-opt",
+    input: {
+      question: "Pick one",
+      payload: {
+        problemId: "D1",
+        constraintsGiven: 1,
+        options: [{ letter: "A", text: 123 }, null, { letter: "B", text: "a table per word" }],
+      },
+    },
+  });
+  const answer = answerResult(
+    BUILT_MS + 2000,
+    "rederive_ask_pick",
+    "q-bad-opt",
+    answeredDetails({ choice: "B" }, { grading: graded("holds", null, null) }),
+  );
+  const { getPanel } = await setup({ messages: [card, answer] });
+  assert.deepEqual((await getPanel()).attempts, [{
+    id: "q-bad-opt",
+    text: "a table per word",
+    letter: "B",
+    grade: { badge: "Holds up so far", tone: "good", detail: null },
+  }]);
+});
+
+test("a late answer to a cleared problem is not shown under the next one", async () => {
+  for (const clear of ["rederive_log_problem", "rederive_skip_problem"]) {
+    const oldCard = cardMessage(BUILT_MS + 1000, "D1", 1);
+    const newCard = cardMessage(BUILT_MS + 3000, "D2", 1);
+    const lateAnswer = answerResult(
+      BUILT_MS + 4000,
+      "rederive_ask_design",
+      questionIdOf(oldCard),
+      answeredDetails({ design: "late old answer" }, { grading: graded("holds", null, null) }),
+    );
+    const { getPanel } = await setup({
+      messages: [
+        oldCard,
+        toolResult(BUILT_MS + 2000, clear, { id: "D1", skipped: clear === "rederive_skip_problem", nextProblemId: "D2" }),
+        newCard,
+        lateAnswer,
+      ],
+    });
+    assert.deepEqual((await getPanel()).attempts, [], clear);
+  }
+
+  const d1 = cardMessage(BUILT_MS + 1000, "D1", 1);
+  const d2 = cardMessage(BUILT_MS + 2000, "D2", 1);
+  const lateAnswer = answerResult(
+    BUILT_MS + 3000,
+    "rederive_ask_design",
+    questionIdOf(d1),
+    answeredDetails({ design: "late old answer" }, { grading: graded("holds", null, null) }),
+  );
+  const { getPanel } = await setup({ messages: [d1, d2, lateAnswer] });
+  assert.deepEqual((await getPanel()).attempts, []);
+});
+
+test("a card from before the cutoff does not accept a later answer", async () => {
+  const oldMapCard = cardMessage(BUILT_MS - 5000, "D1", 1);
+  const lateMapAnswer = answerResult(
+    BUILT_MS + 2000,
+    "rederive_ask_design",
+    questionIdOf(oldMapCard),
+    answeredDetails({ design: "late map answer" }, { grading: graded("holds", null, null) }),
+  );
+  const mapCutoff = await setup({
+    messages: [oldMapCard, cardMessage(BUILT_MS + 1000, "D1", 1), lateMapAnswer],
+  });
+  const mapResult = await mapCutoff.getPanel();
+  assert.equal(mapResult.problem?.title, "Problem title one");
+  assert.deepEqual(mapResult.attempts, []);
+
+  const switchedAt = "2026-11-21T10:00:00.000Z";
+  const switchedMs = Date.parse(switchedAt);
+  const oldRepoCard = cardMessage(BUILT_MS + 1000, "D1", 1);
+  const lateRepoAnswer = answerResult(
+    switchedMs + 2000,
+    "rederive_ask_design",
+    questionIdOf(oldRepoCard),
+    answeredDetails({ design: "late repo answer" }, { grading: graded("holds", null, null) }),
+  );
+  const repoCutoff = await setup({
+    repoChangedAt: switchedAt,
+    messages: [oldRepoCard, cardMessage(switchedMs + 1000, "D1", 1), lateRepoAnswer],
+  });
+  const repoResult = await repoCutoff.getPanel();
+  assert.equal(repoResult.problem?.title, "Problem title one");
+  assert.deepEqual(repoResult.attempts, []);
+});
+
+test("cards reusing a tool-call id each keep their own attempt by question id", async () => {
+  const call0 = (timestamp: number, problemId: string, messageId: string) =>
+    cardMessage(timestamp, problemId, 1, {
+      occurrence: { messageId, contentIndex: 0, toolCallId: "call_0", toolName: "rederive_ask_design" },
+    });
+  const first = call0(BUILT_MS + 1000, "D1", "m-reuse-1");
+  const second = call0(BUILT_MS + 3000, "D1", "m-reuse-2");
+  const within = await setup({
+    messages: [
+      first,
+      answerResult(BUILT_MS + 2000, "rederive_ask_design", questionIdOf(first), answeredDetails({ design: "first attempt" })),
+      second,
+      answerResult(BUILT_MS + 4000, "rederive_ask_design", questionIdOf(second), answeredDetails({ design: "second attempt" })),
+    ],
+  });
+  const attempts = (await within.getPanel()).attempts;
+  assert.deepEqual(attempts.map((attempt: { id: string }) => attempt.id), [questionIdOf(second), questionIdOf(first)]);
+  assert.deepEqual(attempts.map((attempt: { text: string }) => attempt.text), ["second attempt", "first attempt"]);
+
+  const acrossFirst = call0(BUILT_MS + 1000, "D1", "m-reuse-d1");
+  const acrossSecond = call0(BUILT_MS + 3000, "D2", "m-reuse-d2");
+  const d1Only = await setup({
+    messages: [
+      acrossFirst,
+      answerResult(BUILT_MS + 2000, "rederive_ask_design", questionIdOf(acrossFirst), answeredDetails({ design: "D1 attempt" })),
+    ],
+  });
+  assert.deepEqual((await d1Only.getPanel()).attempts.map((attempt: { text: string }) => attempt.text), ["D1 attempt"]);
+  const across = await setup({
+    messages: [
+      acrossFirst,
+      answerResult(BUILT_MS + 2000, "rederive_ask_design", questionIdOf(acrossFirst), answeredDetails({ design: "D1 attempt" })),
+      acrossSecond,
+      answerResult(BUILT_MS + 4000, "rederive_ask_design", questionIdOf(acrossSecond), answeredDetails({ design: "D2 attempt" })),
+    ],
+  });
+  const acrossAttempts = (await across.getPanel()).attempts;
+  assert.deepEqual(acrossAttempts.map((attempt: { id: string }) => attempt.id), [questionIdOf(acrossSecond)]);
+  assert.deepEqual(acrossAttempts.map((attempt: { text: string }) => attempt.text), ["D2 attempt"]);
+});
+
 test("a grade naming a constraint not in the panel's list drops that detail", async () => {
   const card = cardMessage(BUILT_MS + 1000, "D1", 1);
-  const id = toolCallIdOf(card);
+  const id = questionIdOf(card);
   const answer = answerResult(
     BUILT_MS + 2000,
     "rederive_ask_design",
@@ -678,7 +832,7 @@ test("a grade naming a constraint not in the panel's list drops that detail", as
 test("the result never contains hidden map text, only allowed fields", async () => {
   const map = hiddenMap();
   const visibleCard = cardMessage(BUILT_MS + 1000, "D1", 1);
-  const visibleId = toolCallIdOf(visibleCard);
+  const visibleId = questionIdOf(visibleCard);
   const visibleAnswer = answerResult(
     BUILT_MS + 2000,
     "rederive_ask_design",
@@ -694,7 +848,7 @@ test("the result never contains hidden map text, only allowed fields", async () 
     { content: "SECRET_TOOL_TEXT" },
   );
   const hiddenGradeCard = cardMessage(BUILT_MS + 3000, "D1", 1);
-  const hiddenGradeId = toolCallIdOf(hiddenGradeCard);
+  const hiddenGradeId = questionIdOf(hiddenGradeCard);
   const hiddenGradeAnswer = answerResult(
     BUILT_MS + 4000,
     "rederive_ask_design",
@@ -723,7 +877,7 @@ test("the result never contains hidden map text, only allowed fields", async () 
   assert.deepEqual(result.constraints, [map.decisions[0]!.constraints[0]!.text]);
   assert.equal(result.attempts.length, 2);
   for (const attempt of result.attempts) {
-    assert.deepEqual(Object.keys(attempt).sort(), ["confidence", "grade", "id", "letter", "text"]);
+    assert.deepEqual(Object.keys(attempt).sort(), ["grade", "id", "letter", "text"]);
     assert.deepEqual(Object.keys(attempt.grade).sort(), ["badge", "detail", "tone"]);
   }
   assert.equal(result.attempts[0].id, hiddenGradeId);

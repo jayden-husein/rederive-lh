@@ -1,7 +1,9 @@
 // The graded cards (design and pick), shared by the backend and the browser bundle: names, the
 // payload/answer/grade shapes, and what the answered card shows. Imports only names.ts,
 // so the frontend never pulls in Node or schema code.
-import { TOOL_NAMES } from "./names.ts";
+import { TOOL_NAMES, type GradeView } from "./names.ts";
+
+export type { GradeView } from "./names.ts";
 
 /**
  * Version 2 added the confidence picker to the answer. The browser still shows version 1
@@ -86,25 +88,21 @@ export function readGrade(value: unknown): DesignGrade | null {
   return { verdict: v.verdict as Verdict, failedAt, constraint, gradedBy: v.gradedBy === "map" ? "map" : "model" };
 }
 
-export interface GradeView {
-  badge: string;
-  tone: "good" | "mid" | "bad" | "none";
-  detail: string | null;
-}
-
 const NOT_GRADED: GradeView = { badge: "Not graded", tone: "none", detail: null };
 
 /**
  * The answered card's badge and line. Any grading error reads "Not graded": the teacher
  * judges it. With a confidence, the badge says how sure they were: "Breaks · 90% sure".
  */
-export function gradeView(outcome: { result: unknown } | { error: string } | undefined, confidence: Confidence | null = null): GradeView {
+export function gradeView(outcome: unknown, confidence: Confidence | null = null): GradeView {
   const view = verdictView(outcome);
   return confidence === null ? view : { ...view, badge: `${view.badge} · ${confidence}% sure` };
 }
 
-function verdictView(outcome: { result: unknown } | { error: string } | undefined): GradeView {
-  const grade = outcome && "result" in outcome ? readGrade(outcome.result) : null;
+function verdictView(outcome: unknown): GradeView {
+  const grade = typeof outcome === "object" && outcome !== null && "result" in outcome
+    ? readGrade((outcome as { result: unknown }).result)
+    : null;
   if (!grade) return NOT_GRADED;
   if (grade.verdict === "holds") return { badge: "Holds up so far", tone: "good", detail: null };
   const partly = grade.verdict === "partly";
