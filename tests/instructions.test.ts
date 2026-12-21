@@ -279,18 +279,25 @@ test("help has an order: comparison, gapped diagram and smaller question, then p
     assert.equal((text.match(/\{"help": true\}/g) ?? []).length, 1, "the Help request answer shape is stated once");
     assert.equal((text.match(/Asked for help/g) ?? []).length, 1, "the Help request routing is stated once");
     assert.match(text, /On a Help request \(answer \{"help": true\}, shown as "Asked for help", no grade\)/);
-    assert.match(text, /typed "I don't know": give an everyday comparison of the situation only \(never one that works like the missing piece\)/);
+    assert.match(text, /typed "I don't know" \(whatever its grade\): give an everyday comparison of the situation only \(never one that works like the missing piece\)/);
     assert.match(text, /a diagram with the missing piece left out \(sketch rules in 6\)/);
     assert.match(text, /a smaller question on the rederive_ask_design card, except a question about their own part, which stays on ask_user_question/);
     assert.match(text, /if they are lost on a concept rather than the design idea, use 7/);
     assert.match(text, /If they are still lost, or an answer fails the problem so far, lay out the problem's options on a rederive_ask_pick card/);
+    assert.match(text, /A wrong pick gets the constraint that breaks it/);
     assert.match(text, /On the pick card, if they ask for help or are still lost, explain the options through the Scene without saying or hinting which one fits, and ask again/);
-    assert.match(text, /After that, the existing offers apply: a skip, or an explanation if they still want one/);
+    assert.match(text, /If they are still lost after that, the existing offers apply: a skip, or an explanation if they still want one/);
+    assert.doesNotMatch(text, /After that, the existing offers apply/);
     const comparison = text.indexOf("everyday comparison");
     const failsTrigger = text.indexOf("fails the problem so far");
+    const wrongPick = text.indexOf("A wrong pick gets the constraint that breaks it");
+    const pickHelp = text.indexOf("On the pick card, if they ask for help or are still lost");
     const explainOptions = text.indexOf("without saying or hinting which one fits");
-    const offers = text.indexOf("After that, the existing offers apply");
-    assert.ok(comparison !== -1 && comparison < failsTrigger && failsTrigger < explainOptions && explainOptions < offers);
+    const offers = text.indexOf("If they are still lost after that");
+    assert.ok(
+      comparison !== -1 && comparison < failsTrigger && failsTrigger < wrongPick &&
+      wrongPick < pickHelp && pickHelp < explainOptions && explainOptions < offers,
+    );
     assert.match(text, /A Help request doesn't count towards the two wrong answers in a row, and neither does a typed "I don't know"/);
     assert.doesNotMatch(text, /When logging, note the ideas/);
     assert.doesNotMatch(text, /Stuck on the design idea/);

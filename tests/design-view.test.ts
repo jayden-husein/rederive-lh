@@ -158,10 +158,12 @@ test("one key press moves one stop even when the host picker has focus", () => {
   assert.deepEqual(states.at(-1), { status: "ready", value: { design: "a queue", confidence: 50 } });
 });
 
-test("a version 1 card has no picker: Tab and arrows stay with the text box and the answer has no confidence", () => {
-  const { box, handle, states, type, press, pickers } = mountEditor(1);
+test("a version 1 card has no picker: arrows stay with the text box and the answer has no confidence", () => {
+  const { box, handle, states, type, press, pickers, lost, doc } = mountEditor(1);
   assert.equal(pickers.length, 0);
   box.focus();
+  assert.equal(handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(doc.activeElement, lost);
   assert.equal(handle.handleKeyDown!("Tab"), "pass");
   type("a queue");
   assert.equal(press("ArrowLeft"), false);
@@ -342,26 +344,19 @@ test("I'm lost on the pick card selects a Help request; picking an option desele
   assert.deepEqual(radios.map((r) => [r.checked, r.disabled]), [[false, true], [false, true]]);
 });
 
-test("on a version 3 card Tab goes from the answer to I'm lost and the picker, and arrows still move confidence", () => {
-  const design = mountEditor(3);
-  design.box.focus();
-  assert.equal(design.handle.handleKeyDown!("Tab"), "handled");
-  assert.equal(design.doc.activeElement, design.lost);
-  assert.equal(design.handle.handleKeyDown!("Tab"), "handled");
-  assert.equal(design.doc.activeElement, design.pickers[0]!.input);
-  assert.equal(design.handle.handleKeyDown!("Tab"), "pass");
-
-  const pickCard = mountEditor(3, OPTIONS);
-  pickCard.radios[0]!.focus();
-  assert.equal(pickCard.handle.handleKeyDown!("Tab"), "handled");
-  assert.equal(pickCard.doc.activeElement, pickCard.lost);
-  assert.equal(pickCard.handle.handleKeyDown!("Tab"), "handled");
-  assert.equal(pickCard.doc.activeElement, pickCard.pickers[0]!.input);
-  assert.equal(pickCard.handle.handleKeyDown!("Tab"), "pass");
-
-  pickCard.pick(1);
-  assert.equal(pickCard.press("ArrowLeft", pickCard.lost!), true);
-  assert.deepEqual(pickCard.states.at(-1), { status: "ready", value: { choice: "B", confidence: 30 } });
+test("arrow keys while I'm lost is selected move confidence and keep the Help request", () => {
+  for (const card of [undefined, OPTIONS]) {
+    const editor = mountEditor(3, card);
+    editor.lost!.checked = true;
+    editor.lost!.fire("change");
+    assert.deepEqual(editor.states.at(-1), { status: "ready", value: { help: true } });
+    assert.equal(editor.press("ArrowLeft", editor.lost!), true);
+    assert.equal(editor.pickers[0]!.props.value, 30);
+    assert.deepEqual(editor.states.at(-1), { status: "ready", value: { help: true } });
+    assert.equal(editor.press("ArrowRight", editor.pickers[0]!.input), true);
+    assert.equal(editor.pickers[0]!.props.value, 50);
+    assert.deepEqual(editor.states.at(-1), { status: "ready", value: { help: true } });
+  }
 });
 
 test("Enter on a focused, unselected I'm lost selects it and is handled; once selected Enter passes", () => {
@@ -640,6 +635,8 @@ test("Tab goes answer -> I'm lost -> confidence -> Good to know and on, without 
   await settle();
   const oldButton = ideaButton(old.container)!;
   old.box.focus();
+  assert.equal(old.handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(old.doc.activeElement, old.lost);
   assert.equal(old.handle.handleKeyDown!("Tab"), "handled");
   assert.equal(old.doc.activeElement, oldButton);
   assert.equal(old.handle.handleKeyDown!("Tab"), "pass");

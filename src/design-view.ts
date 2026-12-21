@@ -20,7 +20,6 @@ import {
   stepConfidence,
   DESIGN_QUESTION,
   gradeView,
-  HELP_CONTRACT_VERSION,
   HELP_VIEW,
   isHelpAnswer,
   MAX_DESIGN_CHARS,
@@ -229,14 +228,14 @@ function mountGoodToKnow(ctx: PluginFrontendContext, root: HTMLElement, props: P
 interface CardFocusStops {
   picker: ConfidencePicker;
   goodToKnow: GoodToKnow;
-  lost: LostChoice | null;
+  lost: LostChoice;
 }
 
 /** Tab: answer -> "I'm lost" -> confidence -> "Good to know", then the host. */
 function tabForward({ picker, goodToKnow, lost }: CardFocusStops, root: HTMLElement): "handled" | "pass" {
   const focused = root.ownerDocument.activeElement;
   if (!root.contains(focused) || goodToKnow.owns(focused)) return "pass";
-  if (lost && !lost.input.disabled && focused !== lost.input && !picker.owns(focused)) {
+  if (!lost.input.disabled && focused !== lost.input && !picker.owns(focused)) {
     lost.input.focus();
     return "handled";
   }
@@ -252,7 +251,7 @@ function tabForward({ picker, goodToKnow, lost }: CardFocusStops, root: HTMLElem
  */
 function enterOn({ goodToKnow, lost }: CardFocusStops, root: HTMLElement): "handled" | "pass" {
   if (goodToKnow.enter()) return "handled";
-  if (!lost || lost.input.disabled || root.ownerDocument.activeElement !== lost.input || lost.input.checked) return "pass";
+  if (lost.input.disabled || root.ownerDocument.activeElement !== lost.input || lost.input.checked) return "pass";
   lost.select();
   return "handled";
 }
@@ -371,7 +370,6 @@ function mountChoiceEditor(ctx: PluginFrontendContext, container: HTMLElement, p
   const root = cardRoot(container);
   // Per mount, so an old and a new mount of the same question never share one radio group.
   const group = `rederive-${props.questionId}-${++mountCount}`;
-  const supportsHelp = props.contractVersion >= HELP_CONTRACT_VERSION;
   let active = props.active;
   let disposed = false;
   const widgets: { dispose(): void }[] = [];
@@ -390,18 +388,18 @@ function mountChoiceEditor(ctx: PluginFrontendContext, container: HTMLElement, p
     widgets.push(mountMarkdown(ui, row, option.text, props.signal));
     input.addEventListener("change", () => {
       if (!input.checked) return;
-      lost?.clear();
+      lost.clear();
       publish();
     });
     return input;
   });
-  const lost = supportsHelp ? mountLostChoice(root, (checked) => {
+  const lost = mountLostChoice(root, (checked) => {
     if (checked) for (const input of inputs) input.checked = false;
     publish();
-  }) : null;
+  });
   const publish = () => {
     if (disposed || !active) return;
-    if (lost?.input.checked) {
+    if (lost.input.checked) {
       props.onChange({ status: "ready", value: { help: true } });
       return;
     }
@@ -427,7 +425,7 @@ function mountChoiceEditor(ctx: PluginFrontendContext, container: HTMLElement, p
     active = nextActive;
     const draft = readAnswer(state);
     const help = draft.help === true;
-    lost?.apply(help, nextActive);
+    lost.apply(help, nextActive);
     for (const input of inputs) {
       input.checked = !help && input.value === draft.choice;
       input.disabled = !nextActive;
@@ -438,7 +436,7 @@ function mountChoiceEditor(ctx: PluginFrontendContext, container: HTMLElement, p
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
     focus: () => {
-      if (lost?.input.checked) lost.input.focus();
+      if (lost.input.checked) lost.input.focus();
       else (inputs.find((i) => i.checked) ?? inputs[0])?.focus();
     },
     handleKeyDown: (key) => handleCardKey(key, root, { picker, goodToKnow, lost }),
@@ -459,12 +457,11 @@ function mountDesignEditor(ctx: PluginFrontendContext, container: HTMLElement, p
   const box = textBox(container.ownerDocument, "Your design", "Describe your design…");
   box.maxLength = MAX_DESIGN_CHARS;
   root.append(box);
-  const supportsHelp = props.contractVersion >= HELP_CONTRACT_VERSION;
   let disposed = false;
   let active = props.active;
   const publish = () => {
     if (disposed || !active) return;
-    if (lost?.input.checked) {
+    if (lost.input.checked) {
       props.onChange({ status: "ready", value: { help: true } });
       return;
     }
@@ -474,10 +471,10 @@ function mountDesignEditor(ctx: PluginFrontendContext, container: HTMLElement, p
     props.onChange(design === "" ? { status: "empty" } : { status: design.trim() ? "ready" : "unready", value });
   };
   box.addEventListener("input", () => {
-    lost?.clear();
+    lost.clear();
     publish();
   });
-  const lost = supportsHelp ? mountLostChoice(root, () => publish()) : null;
+  const lost = mountLostChoice(root, () => publish());
   // Under the box; an empty box keeps the picker's value locally until there is text.
   const picker = mountConfidence(ui, root, props, publish);
   const stopArrows = listenForArrows(root, picker, props.signal);
@@ -486,7 +483,7 @@ function mountDesignEditor(ctx: PluginFrontendContext, container: HTMLElement, p
     active = nextActive;
     const draft = readAnswer(state);
     const help = draft.help === true;
-    lost?.apply(help, nextActive);
+    lost.apply(help, nextActive);
     if (help) {
       // Keep a draft already typed when the host sends the Help request back.
       box.readOnly = !nextActive;
@@ -502,7 +499,7 @@ function mountDesignEditor(ctx: PluginFrontendContext, container: HTMLElement, p
     handleKeyDown: (key) => handleCardKey(key, root, { picker, goodToKnow, lost }),
     appendTranscript: (text) => {
       if (disposed || !active) return;
-      lost?.clear();
+      lost.clear();
       appendSpeech(box, text);
       // maxLength only stops typing; dictation sets the value directly.
       if (box.value.length > MAX_DESIGN_CHARS) box.value = box.value.slice(0, MAX_DESIGN_CHARS);

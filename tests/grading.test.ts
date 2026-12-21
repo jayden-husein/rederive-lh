@@ -416,6 +416,7 @@ test("each tool says which questions it's for; options never go in a chat messag
   const pick = createPickQuestionType(fakeDeps().deps).teach!.description;
   const design = createDesignQuestionType(fakeDeps().deps).teach!.description;
   assert.match(pick, /asks which option fits/);
+  assert.match(pick, /still lost after the first help reply/);
   assert.match(pick, /fails the problem so far/);
   assert.match(pick, /pass the problem's options/);
   assert.match(pick, /never list them in a message/);
