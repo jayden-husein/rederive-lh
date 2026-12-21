@@ -42,7 +42,7 @@ Claude Code skill by Eric Zou, into LearnHarness.
    what, what already exists and what goes wrong. Then comes one narrow question
    about it. You answer on a card and say how sure you are.
 
-   ![A design card: a Scene, one narrow question, your answer, how sure you are and a closed "Good to know" section](docs/screenshots/design-card.png)
+   ![A Scene above a design card with one narrow question, an answer, "I'm lost", confidence and a closed "Good to know" section](docs/screenshots/design-card.png)
 
    ![The card with "Good to know" opened, showing background ideas in one line each](docs/screenshots/good-to-know.png)
 
@@ -89,9 +89,9 @@ Claude Code skill by Eric Zou, into LearnHarness.
 - **Your knowledge graph grows.** Derived decisions end up in the tutor's prose,
   which LearnHarness extracts like any other lesson.
 
-<img src="docs/screenshots/panel.png" width="360" alt="The Rederive panel: the current problem with its Scene, two constraints, an attempt graded &quot;Partly holds&quot;, and the Trail">
+<img src="docs/screenshots/panel.png" width="360" alt="The Rederive panel: the current Problem with its Scene and the Trail's root, finished and current Problems">
 
-<img src="docs/screenshots/trail-popup.png" width="360" alt="The Trail with a finished problem's popup open, showing its technique, how this repo does it, its files and Go to question">
+<img src="docs/screenshots/trail-popup.png" width="600" alt="A centered dialog with a dimmed backdrop for a finished Problem, showing its technique, how this repo does it, its files and Go to question">
 
 ## Modes
 
