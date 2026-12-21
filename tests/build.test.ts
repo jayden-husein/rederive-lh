@@ -215,7 +215,7 @@ test("frontend registers the tool cards, settings page and actions", async () =>
   assert.deepEqual(settingsRows.map((r) => r.key), ["defaultMode", "defaultRepo"]);
   assert.deepEqual(buttons, []);
   assert.deepEqual(interceptors.map((i) => i.id), ["rederive-restart-note"]);
-  assert.deepEqual(questionRenderers.map((r) => [r.id, r.supportedContractVersions]), [["rederive-design", [1, 2]], ["rederive-pick", [1, 2]]]);
+  assert.deepEqual(questionRenderers.map((r) => [r.id, r.supportedContractVersions]), [["rederive-design", [1, 2, 3]], ["rederive-pick", [1, 2, 3]]]);
   for (const r of questionRenderers) assert.equal(typeof r.mountAnswered, "function");
   assert.deepEqual(renderers.sort(), [
     "rederive_build_map",

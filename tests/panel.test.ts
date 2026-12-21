@@ -791,6 +791,55 @@ test("a pick attempt shows the picked option's letter and text from its card", a
   }]);
 });
 
+test("a Help request on either card is listed as Asked for help with no grade or confidence", async () => {
+  for (const kind of ["design", "pick"] as const) {
+    const card = kind === "pick"
+      ? cardMessage(BUILT_MS + 1000, "D1", 1, {
+          contractVersion: 3,
+          typeId: "rederive-pick",
+          input: {
+            question: "Pick one",
+            payload: {
+              problemId: "D1",
+              constraintsGiven: 1,
+              options: [{ letter: "A", text: "one big table" }, { letter: "B", text: "a table per word" }],
+            },
+          },
+        })
+      : cardMessage(BUILT_MS + 1000, "D1", 1, { contractVersion: 3 });
+    const id = questionIdOf(card);
+    const answer = answerResult(
+      BUILT_MS + 2000,
+      kind === "pick" ? "rederive_ask_pick" : "rederive_ask_design",
+      id,
+      answeredDetails({ help: true }, { grading: { result: { help: true } } }),
+    );
+    const { getPanel } = await setup({ messages: [card, answer] });
+    assert.deepEqual((await getPanel()).attempts, [{
+      id,
+      text: "",
+      letter: null,
+      grade: { badge: "Asked for help", tone: "none", detail: null },
+    }], kind);
+  }
+});
+
+test("the panel keeps the old solve wording for cards before version 3 and says answer on new cards", async () => {
+  const attempt = async (contractVersion: number) => {
+    const card = cardMessage(BUILT_MS + 1000, "D1", 1, { contractVersion });
+    const answer = answerResult(
+      BUILT_MS + 2000,
+      "rederive_ask_design",
+      questionIdOf(card),
+      answeredDetails({ design: "a queue", confidence: 50 }, { grading: graded("breaks", 0, null) }),
+    );
+    const { getPanel } = await setup({ messages: [card, answer] });
+    return (await getPanel()).attempts[0].grade;
+  };
+  assert.equal((await attempt(2)).detail, "Doesn't solve the problem yet.");
+  assert.equal((await attempt(3)).detail, "Doesn't answer the question yet.");
+});
+
 test("a closed or unanswered card is not an attempt", async () => {
   const closed = cardMessage(BUILT_MS + 1000, "D1", 1);
   const closedId = questionIdOf(closed);

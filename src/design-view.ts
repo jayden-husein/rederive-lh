@@ -13,11 +13,14 @@ import type {
 } from "learnharness-plugin-api";
 import {
   answerText,
-  CARD_CONTRACT_VERSION,
+  CONFIDENCE_CONTRACT_VERSION,
   DEFAULT_CONFIDENCE,
   stepConfidence,
   DESIGN_QUESTION,
   gradeView,
+  HELP_CONTRACT_VERSION,
+  HELP_VIEW,
+  isHelpAnswer,
   MAX_DESIGN_CHARS,
   PICK_QUESTION,
   readConfidence,
@@ -41,7 +44,34 @@ export const TONE_COLORS: Record<GradeView["tone"], string | undefined> = {
 };
 
 /** A draft: any part of either answer shape, as the host hands it back. */
-type Draft = Partial<{ choice: string; design: string; confidence: Confidence }>;
+type Draft = Partial<{ choice: string; design: string; confidence: Confidence; help: boolean }>;
+
+interface LostChoice {
+  input: HTMLInputElement;
+  apply(checked: boolean, active: boolean): void;
+}
+
+/** The "I'm lost" choice: selecting it publishes a Help request; typing or picking deselects it. */
+function mountLostChoice(root: HTMLElement, onChange: (checked: boolean) => void): LostChoice {
+  const doc = root.ownerDocument;
+  const row = doc.createElement("label");
+  row.className = "rederive-option";
+  const input = doc.createElement("input");
+  input.type = "checkbox";
+  input.setAttribute("aria-label", "I'm lost");
+  const text = doc.createElement("span");
+  text.textContent = "I'm lost";
+  row.append(input, text);
+  root.append(row);
+  input.addEventListener("change", () => onChange(input.checked));
+  return {
+    input,
+    apply: (checked, active) => {
+      input.checked = checked;
+      input.disabled = !active;
+    },
+  };
+}
 
 interface ConfidencePicker {
   /** Null on a version 1 card, which has no picker: its saved schema has no confidence. */
@@ -79,16 +109,20 @@ function listenForArrows(root: HTMLElement, picker: ConfidencePicker, signal: Ab
   return () => view.removeEventListener("keydown", onKey, { capture: true });
 }
 
-/** Tab from the answer moves to the picker (the host's Tab chain doesn't know it); Tab from the picker goes on. */
-function tabToPicker(picker: ConfidencePicker, root: HTMLElement): "handled" | "pass" {
+/** Tab from the answer moves to "I'm lost" and then the picker (the host's Tab chain knows neither); Tab from the picker goes on. */
+function tabToPicker(picker: ConfidencePicker, root: HTMLElement, lost: LostChoice | null = null): "handled" | "pass" {
   const focused = root.ownerDocument.activeElement;
   if (picker.owns(focused) || !root.contains(focused)) return "pass";
+  if (lost && !lost.input.disabled && focused !== lost.input) {
+    lost.input.focus();
+    return "handled";
+  }
   return picker.focus() ? "handled" : "pass";
 }
 
 /** LearnHarness's own confidence picker, controlled by the card's draft; it rests at 50%. */
 function mountConfidence(ui: Ui, root: HTMLElement, props: PluginQuestionEditorProps, onChange: () => void): ConfidencePicker {
-  if (props.contractVersion < CARD_CONTRACT_VERSION) {
+  if (props.contractVersion < CONFIDENCE_CONTRACT_VERSION) {
     return { value: () => null, apply: () => undefined, step: () => false, focus: () => false, owns: () => false, dispose: () => undefined };
   }
   const slot = root.ownerDocument.createElement("div");
@@ -192,14 +226,10 @@ function mountChoiceEditor(ui: Ui, container: HTMLElement, payload: DesignPayloa
   const root = cardRoot(container);
   // Per mount, so an old and a new mount of the same question never share one radio group.
   const group = `rederive-${props.questionId}-${++mountCount}`;
+  const supportsHelp = props.contractVersion >= HELP_CONTRACT_VERSION;
   let active = props.active;
   let disposed = false;
   const widgets: { dispose(): void }[] = [];
-  const publish = (choice: string) => {
-    if (disposed || !active) return;
-    const confidence = picker.value();
-    props.onChange({ status: "ready", value: confidence === null ? { choice } : { choice, confidence } });
-  };
   const inputs = (payload.options ?? []).map((option) => {
     const row = doc.createElement("label");
     row.className = "rederive-option";
@@ -214,14 +244,34 @@ function mountChoiceEditor(ui: Ui, container: HTMLElement, payload: DesignPayloa
     root.append(row);
     widgets.push(mountMarkdown(ui, row, option.text, props.signal));
     input.addEventListener("change", () => {
-      if (input.checked) publish(option.letter);
+      if (!input.checked) return;
+      if (lost?.input.checked) lost.input.checked = false;
+      publish();
     });
     return input;
   });
+  const lost = supportsHelp ? mountLostChoice(root, (checked) => {
+    if (checked) for (const input of inputs) input.checked = false;
+    publish();
+  }) : null;
+  const publish = () => {
+    if (disposed || !active) return;
+    if (lost?.input.checked) {
+      props.onChange({ status: "ready", value: { help: true } });
+      return;
+    }
+    const picked = inputs.find((i) => i.checked);
+    if (!picked) {
+      props.onChange({ status: "empty" });
+      return;
+    }
+    const confidence = picker.value();
+    props.onChange({ status: "ready", value: confidence === null ? { choice: picked.value } : { choice: picked.value, confidence } });
+  };
   // Moving the picker before picking keeps the value for the pick.
   const picker = mountConfidence(ui, root, props, () => {
     const picked = inputs.find((i) => i.checked);
-    if (picked) publish(picked.value);
+    if (picked) publish();
   });
   // As in the native quiz, ← / → move the confidence; ↑ / ↓ still pick.
   const stopArrows = listenForArrows(root, picker, props.signal);
@@ -230,17 +280,22 @@ function mountChoiceEditor(ui: Ui, container: HTMLElement, payload: DesignPayloa
   const apply = (state: PluginQuestionAnswerState, nextActive: boolean) => {
     active = nextActive;
     const draft = readAnswer(state);
+    const help = draft.help === true;
+    lost?.apply(help, nextActive);
     for (const input of inputs) {
-      input.checked = input.value === draft.choice;
+      input.checked = !help && input.value === draft.choice;
       input.disabled = !nextActive;
     }
-    picker.apply(draft.confidence ?? null, nextActive);
+    picker.apply(help ? null : draft.confidence ?? null, nextActive);
   };
   apply(props.answer, props.active);
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
-    focus: () => (inputs.find((i) => i.checked) ?? inputs[0])?.focus(),
-    handleKeyDown: (key) => (key === "Tab" ? tabToPicker(picker, root) : "pass"),
+    focus: () => {
+      if (lost?.input.checked) lost.input.focus();
+      else (inputs.find((i) => i.checked) ?? inputs[0])?.focus();
+    },
+    handleKeyDown: (key) => (key === "Tab" ? tabToPicker(picker, root, lost) : "pass"),
     dispose: () => {
       disposed = true;
       stopArrows();
@@ -256,32 +311,49 @@ function mountDesignEditor(ui: Ui, container: HTMLElement, props: PluginQuestion
   const box = textBox(container.ownerDocument, "Your design", "Describe your design…");
   box.maxLength = MAX_DESIGN_CHARS;
   root.append(box);
+  const supportsHelp = props.contractVersion >= HELP_CONTRACT_VERSION;
   let disposed = false;
   let active = props.active;
   const publish = () => {
     if (disposed || !active) return;
+    if (lost?.input.checked) {
+      props.onChange({ status: "ready", value: { help: true } });
+      return;
+    }
     const design = box.value;
     const confidence = picker.value();
     const value: Record<string, string | number> = confidence === null ? { design } : { design, confidence };
     props.onChange(design === "" ? { status: "empty" } : { status: design.trim() ? "ready" : "unready", value });
   };
-  box.addEventListener("input", publish);
+  box.addEventListener("input", () => {
+    if (lost?.input.checked) lost.input.checked = false;
+    publish();
+  });
+  const lost = supportsHelp ? mountLostChoice(root, () => publish()) : null;
   // Under the box; an empty box keeps the picker's value locally until there is text.
   const picker = mountConfidence(ui, root, props, publish);
   const stopArrows = listenForArrows(root, picker, props.signal);
   const apply = (state: PluginQuestionAnswerState, nextActive: boolean) => {
     active = nextActive;
     const draft = readAnswer(state);
-    setBox(box, draft.design ?? "", nextActive);
-    picker.apply(draft.confidence ?? null, nextActive);
+    const help = draft.help === true;
+    lost?.apply(help, nextActive);
+    if (help) {
+      // Keep a draft already typed when the host sends the Help request back.
+      box.readOnly = !nextActive;
+    } else {
+      setBox(box, draft.design ?? "", nextActive);
+    }
+    picker.apply(help ? null : draft.confidence ?? null, nextActive);
   };
   apply(props.answer, props.active);
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
     focus: () => box.focus(),
-    handleKeyDown: (key) => (key === "Tab" ? tabToPicker(picker, root) : "pass"),
+    handleKeyDown: (key) => (key === "Tab" ? tabToPicker(picker, root, lost) : "pass"),
     appendTranscript: (text) => {
       if (disposed || !active) return;
+      if (lost?.input.checked) lost.input.checked = false;
       appendSpeech(box, text);
       // maxLength only stops typing; dictation sets the value directly.
       if (box.value.length > MAX_DESIGN_CHARS) box.value = box.value.slice(0, MAX_DESIGN_CHARS);
@@ -308,13 +380,16 @@ export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () =>
     void claimPanelOpening(ctx, openPanel, props, () => disposed);
     return handle;
   };
-  // Both cards show answers and grades the same way.
+  // Both cards show answers and grades the same way; a Help request has no answer body.
   const mountAnswered: NonNullable<PluginQuestionRenderer["mountAnswered"]> = (container, props) => {
     if (props.signal.aborted) return;
     const root = cardRoot(container);
-    const answer = mountMarkdown(ctx.ui, root, answerText(props.input.payload as unknown as DesignPayload, props.answer as unknown as DesignAnswer), props.signal);
+    const help = isHelpAnswer(props.answer);
+    const answer = help
+      ? null
+      : mountMarkdown(ctx.ui, root, answerText(props.input.payload as unknown as DesignPayload, props.answer as unknown as DesignAnswer), props.signal);
 
-    const view = gradeView(props.grading, readConfidence(props.answer));
+    const view = help ? HELP_VIEW : gradeView(props.grading, readConfidence(props.answer), props.contractVersion);
     const badgeSlot = container.ownerDocument.createElement("span");
     (props.headerContainer ?? root).append(badgeSlot);
     const color = TONE_COLORS[view.tone];
@@ -327,7 +402,7 @@ export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () =>
     }
     return () => {
       badge.dispose();
-      answer.dispose();
+      answer?.dispose();
       badgeSlot.remove();
       root.remove();
     };

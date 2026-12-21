@@ -88,7 +88,7 @@ export interface GradeView {
 export interface PanelAttempt {
   /** Stable key from the saved question id, so an expanded attempt stays expanded across refetches. */
   id: string;
-  /** The learner's design, or the picked option's text. */
+  /** The learner's design, or the picked option's text; empty for a Help request. */
   text: string;
   /** The picked option's letter; null for a design answer. */
   letter: string | null;

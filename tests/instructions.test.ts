@@ -267,6 +267,23 @@ test("'show me' gets a sketch with the gap or a skip first; an explained design 
   }
 });
 
+test("help has an order: comparison, gapped diagram and smaller question, then pick card explained through the Scene, then existing offers", () => {
+  for (const text of [modeRules("rederive"), modeRules("onboarding")]) {
+    assert.match(text, /Help, in this order/);
+    assert.match(text, /Help request \(the card says "Asked for help"; the answer is \{"help": true\}\)/);
+    assert.match(text, /typed "I don't know" gets an everyday comparison, a diagram with the missing piece left out \(sketch rules in 6\), and a smaller question on the rederive_ask_design card/);
+    assert.match(text, /Second: the pick card/);
+    const comparison = text.indexOf("everyday comparison");
+    const pickCard = text.indexOf("Second: the pick card");
+    const explainOptions = text.indexOf("explain the options through the Scene and ask again");
+    const offers = text.indexOf("After that, the existing offers apply: a skip, or an explanation if they still want one");
+    assert.ok(comparison !== -1 && comparison < pickCard && pickCard < explainOptions && explainOptions < offers);
+    assert.match(text, /A Help request doesn't count towards the two wrong answers in a row, and neither does a typed "I don't know"/);
+    assert.match(text, /When logging, note the ideas the learner needed help with in struggled with; the log format doesn't change/);
+    assert.doesNotMatch(text, /Stuck on the design idea/);
+  }
+});
+
 test("a pick that holds up is not the finish: the remaining constraints come first", () => {
   // Sixth test: a guessed pick of the real option (thinking "idk") held up before any
   // constraint, and the teacher named the technique and wrapped up at once.

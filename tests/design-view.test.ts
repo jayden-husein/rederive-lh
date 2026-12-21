@@ -93,6 +93,7 @@ function mountEditor(contractVersion: number, options?: typeof OPTIONS) {
   const handle = renderer.mountAnswerEditor(container as unknown as HTMLElement, props) as PluginQuestionEditorHandle;
   const box = container.findAll("textarea")[0];
   const radios = container.findAll("input").filter((i) => i.type === "radio");
+  const lost = container.findAll("input").find((i) => i.type === "checkbox");
   const type = (text: string) => {
     box!.value = text;
     box!.fire("input");
@@ -102,7 +103,7 @@ function mountEditor(contractVersion: number, options?: typeof OPTIONS) {
     radios[index]!.fire("change");
   };
   const press = (key: string, target: FakeElement = box ?? radios[0]!) => doc.press(key, target);
-  return { doc, box: box!, radios, states, handle, type, pick, press, pickers };
+  return { doc, box: box!, radios, lost, states, handle, type, pick, press, pickers };
 }
 
 test("typing publishes ready, unready and empty, with the picker's resting 50%", () => {
@@ -252,6 +253,160 @@ test("the pick card shows a saved answer, and locks the picker once it is no lon
   assert.equal(doc.activeElement, radios[0]);
   pick(1);
   assert.equal(states.length, 0);
+});
+
+test("a card left open from before 0.5.0 keeps its old controls: no I'm lost choice; version 2 keeps its picker", () => {
+  for (const version of [1, 2]) {
+    for (const options of [undefined, OPTIONS]) {
+      const card = mountEditor(version, options);
+      assert.equal(card.lost, undefined, `version ${version} has no I'm lost choice`);
+    }
+  }
+  assert.equal(mountEditor(2).pickers.length, 1, "version 2 keeps the confidence picker it was posed with");
+  assert.equal(mountEditor(1).pickers.length, 0);
+  for (const options of [undefined, OPTIONS]) {
+    const current = mountEditor(3, options);
+    assert.ok(current.lost, "version 3 has the I'm lost choice on both cards");
+    assert.equal(current.lost.getAttribute("aria-label"), "I'm lost");
+  }
+});
+
+test("I'm lost on the design card selects a Help request; typing and dictation deselect it and keep the draft", () => {
+  const fresh = mountEditor(3);
+  fresh.lost!.checked = true;
+  fresh.lost!.fire("change");
+  assert.deepEqual(fresh.states.at(-1), { status: "ready", value: { help: true } });
+  fresh.lost!.checked = false;
+  fresh.lost!.fire("change");
+  assert.deepEqual(fresh.states.at(-1), { status: "empty" }, "unchecking I'm lost on an empty card undoes it");
+
+  const { box, lost, states, type, handle } = mountEditor(3);
+  type("a queue of pages");
+  lost!.checked = true;
+  lost!.fire("change");
+  assert.deepEqual(states.at(-1), { status: "ready", value: { help: true } });
+  // The host sends the Help request back as the controlled answer; the typed draft stays.
+  handle.update({ answer: { status: "ready", value: { help: true } }, active: true });
+  assert.equal(box.value, "a queue of pages");
+  assert.equal(lost!.checked, true);
+  lost!.checked = false;
+  lost!.fire("change");
+  assert.deepEqual(states.at(-1), { status: "ready", value: { design: "a queue of pages", confidence: 50 } });
+  lost!.checked = true;
+  lost!.fire("change");
+  type("a queue of pages and a lock");
+  assert.equal(lost!.checked, false, "typing deselects I'm lost");
+  assert.deepEqual(states.at(-1), { status: "ready", value: { design: "a queue of pages and a lock", confidence: 50 } });
+
+  // Dictation also deselects it and still appends to the draft.
+  lost!.checked = true;
+  lost!.fire("change");
+  assert.deepEqual(states.at(-1), { status: "ready", value: { help: true } });
+  void handle.appendTranscript!("spoken words");
+  assert.equal(lost!.checked, false);
+  assert.equal(box.value, "a queue of pages and a lock spoken words");
+  assert.deepEqual(states.at(-1), {
+    status: "ready",
+    value: { design: "a queue of pages and a lock spoken words", confidence: 50 },
+  });
+});
+
+test("I'm lost on the pick card selects a Help request; picking an option deselects it", () => {
+  const { radios, lost, states, handle, pick } = mountEditor(3, OPTIONS);
+  pick(1);
+  assert.deepEqual(states.at(-1), { status: "ready", value: { choice: "B", confidence: 50 } });
+  lost!.checked = true;
+  lost!.fire("change");
+  assert.deepEqual(states.at(-1), { status: "ready", value: { help: true } });
+  assert.deepEqual(radios.map((r) => r.checked), [false, false], "selecting I'm lost clears the picked option");
+  lost!.checked = false;
+  lost!.fire("change");
+  assert.deepEqual(states.at(-1), { status: "empty" }, "unchecking I'm lost undoes it");
+  pick(0);
+  assert.equal(lost!.checked, false, "picking an option deselects I'm lost");
+  assert.deepEqual(states.at(-1), { status: "ready", value: { choice: "A", confidence: 50 } });
+  lost!.checked = true;
+  lost!.fire("change");
+  pick(0);
+  assert.equal(lost!.checked, false, "picking an option while I'm lost is selected deselects it");
+  assert.deepEqual(states.at(-1), { status: "ready", value: { choice: "A", confidence: 50 } });
+
+  // A saved Help request shows the choice selected and locks the card.
+  handle.update({ answer: { status: "ready", value: { help: true } }, active: false });
+  assert.equal(lost!.checked, true);
+  assert.equal(lost!.disabled, true);
+  assert.deepEqual(radios.map((r) => [r.checked, r.disabled]), [[false, true], [false, true]]);
+});
+
+test("on a version 3 card Tab goes from the answer to I'm lost and the picker, and arrows still move confidence", () => {
+  const design = mountEditor(3);
+  design.box.focus();
+  assert.equal(design.handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(design.doc.activeElement, design.lost);
+  assert.equal(design.handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(design.doc.activeElement, design.pickers[0]!.input);
+  assert.equal(design.handle.handleKeyDown!("Tab"), "pass");
+
+  const pickCard = mountEditor(3, OPTIONS);
+  pickCard.radios[0]!.focus();
+  assert.equal(pickCard.handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(pickCard.doc.activeElement, pickCard.lost);
+  assert.equal(pickCard.handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(pickCard.doc.activeElement, pickCard.pickers[0]!.input);
+  assert.equal(pickCard.handle.handleKeyDown!("Tab"), "pass");
+
+  pickCard.pick(1);
+  assert.equal(pickCard.press("ArrowLeft", pickCard.lost!), true);
+  assert.deepEqual(pickCard.states.at(-1), { status: "ready", value: { choice: "B", confidence: 30 } });
+});
+
+test("an answered Help request reads Asked for help in a neutral colour with no grade or answer text", () => {
+  for (const typeId of [DESIGN_QUESTION.typeId, PICK_QUESTION.typeId]) {
+    const { renderers, markdown, badges } = cards();
+    const container = new FakeDocument().createElement("div");
+    const header = new FakeDocument().createElement("div");
+    const cleanup = renderers.get(typeId)!.mountAnswered!(container as unknown as HTMLElement, {
+      chatId: "c1",
+      questionId: "q-help",
+      contractVersion: 3,
+      variant: "teach",
+      signal: new AbortController().signal,
+      input: {
+        question: "Your question",
+        payload: typeId === PICK_QUESTION.typeId
+          ? { problemId: "D1", constraintsGiven: 0, options: OPTIONS }
+          : { problemId: "D1", constraintsGiven: 0 },
+      },
+      answer: { help: true },
+      grading: { result: { help: true } },
+      headerContainer: header as unknown as HTMLElement,
+    } as never) as () => void;
+    assert.equal(markdown.length, 0, "no answer body for a Help request");
+    assert.deepEqual(badges, [{ text: "Asked for help" }], "neutral colour, no confidence");
+    assert.equal(container.findAll("p").length, 0, "no grade detail");
+    cleanup();
+    assert.equal(container.children.length + header.children.length, 0);
+  }
+});
+
+test("an answered card keeps the old solve wording before version 3 and says answer on version 3", () => {
+  const render = (contractVersion: number) => {
+    const { renderers } = cards();
+    const container = new FakeDocument().createElement("div");
+    renderers.get(DESIGN_QUESTION.typeId)!.mountAnswered!(container as unknown as HTMLElement, {
+      chatId: "c1",
+      questionId: "q1",
+      contractVersion,
+      variant: "teach",
+      signal: new AbortController().signal,
+      input: { question: "Your question", payload: { problemId: "D1", constraintsGiven: 0 } },
+      answer: { design: "a queue", confidence: 50 },
+      grading: { result: { verdict: "breaks", failedAt: 0, constraint: null, gradedBy: "model" } },
+    } as never);
+    return container.findAll("p").map((p) => p.textContent);
+  };
+  assert.deepEqual(render(2), ["Doesn't solve the problem yet."]);
+  assert.deepEqual(render(3), ["Doesn't answer the question yet."]);
 });
 
 test("an answered card shows the answer, the verdict with the confidence, and the constraint it fails", () => {
