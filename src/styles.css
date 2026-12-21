@@ -144,10 +144,20 @@
   flex-direction: column;
   gap: 0.125rem;
   min-width: 0;
+  width: 100%;
+  box-sizing: border-box;
+  margin: 0;
   padding: 0.5rem 0.75rem;
   border: 1px solid var(--border, #8886);
   border-radius: 0.5rem;
+  background: transparent;
+  color: var(--foreground, inherit);
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
 }
+.rederive-panel .rederive-panel-trail-entry:hover { background: var(--muted, #8881); }
+.rederive-panel .rederive-panel-trail-entry:focus-visible { outline: 1px solid var(--ring, var(--muted-foreground, #888)); outline-offset: 0; }
 .rederive-panel .rederive-panel-trail-entry[data-state="current"] {
   border-color: var(--primary, var(--foreground, currentColor));
   background: var(--muted, #8881);
@@ -159,3 +169,32 @@
 .rederive-panel .rederive-panel-trail-title { min-width: 0; overflow-wrap: anywhere; }
 .rederive-panel .rederive-panel-trail-state { color: var(--muted-foreground, #888); font-family: var(--font-ui, inherit); font-size: 0.8125rem; }
 .rederive-panel .rederive-panel-trail-arrow { align-self: center; color: var(--muted-foreground, #888); line-height: 1; }
+
+/* A Trail box's popover: the host portals it outside the panel, so these are top-level rules. */
+.rederive-popup {
+  display: flex;
+  flex-direction: column;
+  gap: 0.625rem;
+  max-width: min(22rem, calc(100vw - 2rem));
+  min-width: 0;
+  box-sizing: border-box;
+  color: var(--foreground, inherit);
+  font-family: var(--font-prose, var(--font-ui, inherit));
+  font-size: var(--lh-prose-size, inherit);
+  line-height: var(--lh-prose-leading, inherit);
+  overflow-wrap: anywhere;
+}
+.rederive-popup p { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rederive-popup .rederive-popup-field { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
+.rederive-popup .rederive-popup-label {
+  color: var(--muted-foreground, #888);
+  font-family: var(--font-ui, inherit);
+  font-size: 0.8125rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+}
+.rederive-popup .rederive-popup-technique { font-weight: 600; }
+.rederive-popup ul { list-style: disc; display: flex; flex-direction: column; gap: 0.25rem; margin: 0; padding-left: 1.25rem; min-width: 0; }
+.rederive-popup .rederive-popup-files,
+.rederive-popup .rederive-popup-files li { min-width: 0; overflow-wrap: anywhere; }

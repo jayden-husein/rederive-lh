@@ -99,11 +99,29 @@ export interface PanelAttempt {
 /** Where a Trail entry sits: the root, the current Problem, or how a logged Problem ended. */
 export type TrailState = "root" | "current" | "finished" | "explained" | "skipped";
 
-/** One box on the Trail, showing only a short title and its state. */
+/**
+ * What a Trail box's popup may show. Only a finished or explained Problem (including one
+ * run again) carries its technique, definition, repo details and files; an unfinished one
+ * carries only its Scene, or the Problem text for an older map, and the root carries the
+ * root problem.
+ */
+export type TrailPopup =
+  | {
+      kind: "finished";
+      problem: string;
+      technique: string;
+      definition: string;
+      inThisCode: string;
+      files: string[];
+    }
+  | { kind: "text"; text: string };
+
+/** One box on the Trail, with its short title, state and what its popup may show. */
 export interface TrailEntry {
   /** Short title, or "The root problem" for a map built before root titles. */
   title: string;
   state: TrailState;
+  popup: TrailPopup;
 }
 
 /** What the side panel shows of the current problem; only learner-visible text. */

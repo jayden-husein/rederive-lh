@@ -13,6 +13,16 @@ import { FakeDocument, type FakeElement } from "./fake-dom.ts";
 const NO_REPO = "No repo is open in this chat.";
 const SETTINGS = { defaultMode: "auto", defaultRepo: "" };
 
+const textPopup = (text: string) => ({ kind: "text" as const, text });
+const finishedPopup = (problem: string, technique: string, definition: string, inThisCode: string, files: string[]) => ({
+  kind: "finished" as const,
+  problem,
+  technique,
+  definition,
+  inThisCode,
+  files,
+});
+
 /** Let every promise that is ready run. */
 const settle = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -20,6 +30,14 @@ interface PendingPanelCall {
   input: unknown;
   resolve: (value: unknown) => void;
   reject: (error: Error) => void;
+}
+
+interface OpenedPopover {
+  anchor: FakeElement;
+  props: any;
+  options: unknown;
+  active: boolean;
+  disposed: number;
 }
 
 /** Activate the frontend, capturing its side panel, actions and host listeners. */
@@ -41,6 +59,8 @@ function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {})
   const settingsRows: { rows: PluginSettingsRow[] }[] = [];
   const buttons: { element: FakeElement; label: string; variant?: string; size?: string; disposed: number }[] = [];
   const dialogs: { props: any; disposed: number }[] = [];
+  const popovers: OpenedPopover[] = [];
+  const activePopovers = new Map<FakeElement, OpenedPopover>();
   const ctx = {
     signal: new AbortController().signal,
     call: (operation: string, input?: unknown) => {
@@ -138,6 +158,29 @@ function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {})
         dialogs.push(entry);
         return { update: () => undefined, dispose: () => void entry.disposed++ };
       },
+      openPopover: (anchor: FakeElement, props: any, options: unknown) => {
+        const existing = activePopovers.get(anchor);
+        if (existing) {
+          activePopovers.delete(anchor);
+          existing.active = false;
+          if (typeof existing.props.onClose === "function") existing.props.onClose();
+          return { update: () => undefined, dispose: () => undefined };
+        }
+        const entry: OpenedPopover = { anchor, props, options, active: true, disposed: 0 };
+        popovers.push(entry);
+        activePopovers.set(anchor, entry);
+        return {
+          update: (next: any) => {
+            if (entry.active) entry.props = { ...entry.props, ...next };
+          },
+          dispose: () => {
+            if (entry.disposed) return;
+            entry.disposed++;
+            entry.active = false;
+            if (activePopovers.get(anchor) === entry) activePopovers.delete(anchor);
+          },
+        };
+      },
     },
   };
   activate(ctx as unknown as PluginFrontendContext);
@@ -180,6 +223,7 @@ function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {})
     settingsRows,
     buttons,
     dialogs,
+    popovers,
     mount,
     fireAppEvent,
     fireNotification,
@@ -244,10 +288,10 @@ test("the panel shows the problem title, text and constraints as plain text", as
     constraints: ["<i>Constraint</i> one", "Constraint two"],
     attempts: [],
     trail: [
-      { title: "<b>Root</b>", state: "root" },
-      { title: "<b>Explained</b>", state: "explained" },
-      { title: "<i>Derived</i>", state: "finished" },
-      { title: "<img src=x> Skipped", state: "skipped" },
+      { title: "<b>Root</b>", state: "root", popup: textPopup("root text") },
+      { title: "<b>Explained</b>", state: "explained", popup: finishedPopup("problem text", "tech", "def", "code", ["a.c"]) },
+      { title: "<i>Derived</i>", state: "finished", popup: finishedPopup("problem text", "tech", "def", "code", ["a.c"]) },
+      { title: "<img src=x> Skipped", state: "skipped", popup: textPopup("skipped scene") },
     ],
   });
   await settle();
@@ -283,7 +327,7 @@ test("the panel says no problem running, no constraints yet, no attempts yet and
   const muted = container.findAll("p").find((p) => p.textContent === "Nothing on the trail yet.");
   assert.ok(muted, "the empty Trail line is muted");
   assert.equal(muted.className, "rederive-panel-muted");
-  assert.equal(container.findAll("div").filter((d) => d.className === "rederive-panel-trail-entry").length, 0);
+  assert.equal(container.findAll("button").filter((b) => b.className === "rederive-panel-trail-entry").length, 0);
 });
 
 test("attempts show the shared verdict wording and color, confidence, and pick letter and text", async () => {
@@ -563,11 +607,11 @@ test("the Trail renders in order, joins boxes with arrows and gives every state 
   const app = activateFrontend();
   const { container } = app.mount("c1");
   const trail = [
-    { title: "Root problem", state: "root" },
-    { title: "First done", state: "finished" },
-    { title: "Second done", state: "explained" },
-    { title: "First skipped", state: "skipped" },
-    { title: "Now", state: "current" },
+    { title: "Root problem", state: "root", popup: textPopup("The root problem text") },
+    { title: "First done", state: "finished", popup: finishedPopup("P", "T", "D", "C", ["a.c"]) },
+    { title: "Second done", state: "explained", popup: finishedPopup("P", "T", "D", "C", ["a.c"]) },
+    { title: "First skipped", state: "skipped", popup: textPopup("Skipped scene") },
+    { title: "Now", state: "current", popup: textPopup("Current scene") },
   ];
   app.panelCalls[0]!.resolve({
     repoName: "tiny",
@@ -588,8 +632,9 @@ test("the Trail renders in order, joins boxes with arrows and gives every state 
   assert.ok(list, "the Trail is an ordered list");
   assert.equal(list.children.length, trail.length);
   assert.ok(list.children.every((item) => item.tagName === "li" && item.className === "rederive-panel-trail-item"));
-  const boxes = container.findAll("div").filter((d) => d.className === "rederive-panel-trail-entry");
+  const boxes = container.findAll("button").filter((d) => d.className === "rederive-panel-trail-entry");
   assert.equal(boxes.length, 5);
+  assert.ok(boxes.every((box) => box.type === "button"), "every box is a real button");
   assert.deepEqual(boxes.map((b) => b.getAttribute("data-state")), trail.map((entry) => entry.state));
   for (const box of boxes) {
     const title = box.findAll("span").find((s) => s.className === "rederive-panel-trail-title");
@@ -598,10 +643,151 @@ test("the Trail renders in order, joins boxes with arrows and gives every state 
   }
   const states = container.findAll("span").filter((s) => s.className === "rederive-panel-trail-state");
   assert.deepEqual(states.map((s) => s.textContent), ["root problem", "finished", "explained", "skipped", "current"]);
+  for (let i = 0; i < trail.length; i++) {
+    const name = boxes[i]!.getAttribute("aria-label") ?? "";
+    assert.ok(name.includes(trail[i]!.title), "the accessible name includes the title");
+    assert.ok(name.includes(states[i]!.textContent), "the accessible name includes the state in words");
+  }
   const arrows = container.findAll("span").filter((s) => s.className === "rederive-panel-trail-arrow");
   assert.equal(arrows.length, 4);
   assert.ok(arrows.every((a) => a.textContent === "↓" && a.getAttribute("aria-hidden") === "true"));
-  assert.equal(container.findAll("button").filter((b) => b.className.includes("trail")).length, 0, "boxes do not open anything yet");
+});
+
+const trailButtonsOf = (container: FakeElement): FakeElement[] =>
+  container.findAll("button").filter((b) => b.className === "rederive-panel-trail-entry");
+
+test("clicking a Trail box opens the host popover with no close button and each state's plain text", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  const trail = [
+    { title: "Root", state: "root", popup: textPopup("<b>Root problem</b>") },
+    {
+      title: "Finished",
+      state: "finished",
+      popup: finishedPopup(
+        "<b>Finished problem</b>",
+        "<i>middleware chain</i>",
+        "one line definition",
+        "<img src=x> this repo does it",
+        ["<b>src/a.ts</b>", "src/very/long/path/without/spaces/that/must/wrap.ts"],
+      ),
+    },
+    {
+      title: "Explained",
+      state: "explained",
+      popup: finishedPopup("Explained problem", "queue", "waits in line", "uses a queue", ["q.c"]),
+    },
+    { title: "Skipped", state: "skipped", popup: textPopup("<i>Skipped scene</i>") },
+    { title: "Current", state: "current", popup: textPopup("<b>Current scene</b>") },
+  ];
+  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [], trail });
+  await settle();
+  const boxes = trailButtonsOf(container);
+  assert.equal(boxes.length, trail.length);
+
+  for (let i = 0; i < trail.length; i++) {
+    boxes[i]!.fire("click");
+    const popover = app.popovers.at(-1)!;
+    assert.equal(popover.anchor, boxes[i], "the popover is anchored to the clicked box");
+    assert.equal(popover.props.title, trail[i]!.title);
+    assert.equal(typeof popover.props.content, "function");
+    const popupContainer = new FakeDocument().createElement("div");
+    const cleanup = popover.props.content(popupContainer, new AbortController().signal);
+    assert.equal(popupContainer.findAll("button").length, 0, "the popup has no close button");
+    const text = collectText(popupContainer);
+    const popup = trail[i]!.popup;
+    if (popup.kind === "text") {
+      assert.equal(text.trim(), popup.text, "a root, skipped or current popup shows only its text");
+    } else {
+      for (const value of [popup.problem, popup.technique, popup.definition, popup.inThisCode, ...popup.files]) {
+        assert.ok(text.includes(value), `the popup shows ${value}`);
+      }
+      assert.deepEqual(popupContainer.findAll("li").map((li) => li.textContent), popup.files);
+    }
+    assert.equal(popupContainer.findAll("b").length, 0);
+    assert.equal(popupContainer.findAll("i").length, 0);
+    assert.equal(popupContainer.findAll("img").length, 0);
+    if (typeof cleanup === "function") cleanup();
+  }
+  assert.equal(app.popovers.length, trail.length);
+  assert.ok(app.popovers.slice(0, -1).every((p) => !p.active && p.disposed === 1), "opening another box replaces the previous popup");
+  assert.equal(app.popovers.at(-1)!.active, true);
+});
+
+test("clicking the same Trail box closes it, and clicking a box never scrolls or focuses the panel itself", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: null,
+    constraints: [],
+    attempts: [],
+    trail: [{ title: "Root", state: "root", popup: textPopup("root text") }],
+  });
+  await settle();
+  const box = trailButtonsOf(container)[0]!;
+  container.scrollTop = 120;
+  box.fire("click");
+  assert.equal(app.popovers.length, 1);
+  assert.equal(app.popovers[0]!.active, true);
+  assert.equal(container.scrollTop, 120, "opening a popup does not scroll the panel or chat");
+  assert.equal(box.focusOptions, null, "the plugin does not move focus itself");
+
+  box.fire("click");
+  assert.equal(app.popovers.length, 1, "clicking the same box does not open a second popover");
+  assert.equal(app.popovers[0]!.active, false);
+  assert.equal(app.popovers[0]!.disposed, 1);
+  assert.equal(container.scrollTop, 120);
+});
+
+test("an open popup survives a panel refresh when its entry hasn't changed; a changed entry replaces its box", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  const root = { title: "Root", state: "root", popup: textPopup("root text") };
+  const current = { title: "Current", state: "current", popup: textPopup("scene text") };
+  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [root, current] });
+  await settle();
+  const before = trailButtonsOf(container);
+  const openBox = before[1]!;
+  openBox.fire("click");
+  assert.equal(app.popovers.length, 1);
+  const popover = app.popovers[0]!;
+
+  app.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  app.panelCalls[1]!.resolve({
+    repoName: "tiny",
+    problem: { title: "Current", text: "scene text" },
+    constraints: ["constraint one"],
+    attempts: [],
+    trail: [{ ...root }, { ...current }],
+  });
+  await settle();
+  const after = trailButtonsOf(container);
+  assert.equal(after.length, 2);
+  assert.equal(after[0], before[0], "the unchanged root box stays attached");
+  assert.equal(after[1], openBox, "the unchanged box stays attached across refresh");
+  assert.ok(container.contains(openBox));
+  assert.equal(popover.disposed, 0, "the open popover is not disposed by a refresh");
+  assert.equal(popover.active, true);
+
+  app.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  app.panelCalls[2]!.resolve({
+    repoName: "tiny",
+    problem: null,
+    constraints: [],
+    attempts: [],
+    trail: [
+      { ...root },
+      { title: "Current", state: "finished", popup: finishedPopup("Current problem", "tech", "def", "code", ["a.c"]) },
+    ],
+  });
+  await settle();
+  const changed = trailButtonsOf(container);
+  assert.equal(changed.length, 2);
+  assert.equal(changed[0], before[0], "the unchanged root box still stays attached");
+  assert.notEqual(changed[1], openBox, "a changed entry gets a new box");
+  assert.equal(popover.disposed, 1, "the old popover closes when its box is replaced");
+  assert.ok(!container.contains(openBox));
 });
 
 const footerOf = (container: FakeElement): FakeElement =>
@@ -879,4 +1065,11 @@ test("panel styles use host theme tokens, one column and wrapping", () => {
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*flex-wrap:\s*wrap/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*gap:/);
   assert.match(block, /\.rederive-panel-norepo\s*\{/);
+  assert.match(block, /\.rederive-popup\s*\{[^}]*max-width:/);
+  assert.match(block, /\.rederive-popup\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(block, /\.rederive-popup\s*\{[^}]*color:\s*var\(--foreground/);
+  assert.match(block, /\.rederive-popup\s*\{[^}]*font-family:\s*var\(--font-prose/);
+  assert.match(block, /\.rederive-popup\s+ul\s*\{[^}]*list-style:\s*disc/);
+  assert.match(block, /\.rederive-popup\s+\.rederive-popup-files[^{]*\{[^}]*min-width:\s*0/);
+  assert.match(block, /\.rederive-popup\s+\.rederive-popup-files[^{]*\{[^}]*overflow-wrap:\s*anywhere/);
 });
