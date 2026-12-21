@@ -10,12 +10,22 @@ import type {
 } from "learnharness-plugin-api";
 import { DESIGN_QUESTION, MAX_DESIGN_CHARS, PICK_QUESTION, stepConfidence, type Confidence } from "../src/design-card.ts";
 import { registerDesignCards } from "../src/design-view.ts";
+import { OPERATIONS } from "../src/names.ts";
 import { FakeDocument, type FakeElement } from "./fake-dom.ts";
 
 const OPTIONS = [
   { letter: "A", text: "one big table" },
   { letter: "B", text: "a table per word" },
 ];
+
+/** Let every promise that is ready run. */
+const settle = () => new Promise((resolve) => setImmediate(resolve));
+
+type IdeasReply = (input: unknown) => Promise<unknown>;
+
+function collectText(node: FakeElement): string {
+  return [node.textContent, ...node.children.map(collectText)].filter(Boolean).join("\n");
+}
 
 interface FakePicker {
   input: FakeElement;
@@ -26,15 +36,21 @@ interface FakePicker {
 }
 
 /** Both card renderers, with host widgets that only record what they were given. */
-function cards() {
+function cards(options: { ideas?: IdeasReply } = {}) {
   const renderers = new Map<string, PluginQuestionRenderer>();
   const markdown: string[] = [];
   const badges: { text: string; color?: string }[] = [];
   const pickers: FakePicker[] = [];
+  const calls: { operation: string; input?: unknown }[] = [];
   const widget = { update: () => undefined, dispose: () => undefined };
   registerDesignCards({
     registerQuestionRenderer: (r: PluginQuestionRenderer) => renderers.set(r.id, r),
-    call: () => Promise.resolve(false),
+    call: (operation: string, input?: unknown) => {
+      calls.push({ operation, input });
+      if (operation === OPERATIONS.claimPanelOpen) return Promise.resolve(false);
+      if (operation === OPERATIONS.getBackgroundIdeas) return options.ideas ? options.ideas(input) : Promise.resolve([]);
+      return Promise.reject(new Error(`not faked: ${operation}`));
+    },
     ui: {
       mountMarkdown: (_slot: unknown, props: { text: string }) => (markdown.push(props.text), widget),
       mountBadge: (_slot: unknown, props: { text: string; color?: string }) => (badges.push(props), widget),
@@ -70,12 +86,12 @@ function cards() {
       },
     },
   } as unknown as PluginFrontendContext, () => undefined);
-  return { renderers, markdown, badges, pickers };
+  return { renderers, markdown, badges, pickers, calls };
 }
 
 /** Mount a card's answer editor: the design card's, or with `options` the pick card's. */
-function mountEditor(contractVersion: number, options?: typeof OPTIONS) {
-  const { renderers, pickers } = cards();
+function mountEditor(contractVersion: number, options?: typeof OPTIONS, cardOptions: { ideas?: IdeasReply } = {}) {
+  const { renderers, pickers, calls } = cards(cardOptions);
   const renderer = renderers.get(options ? PICK_QUESTION.typeId : DESIGN_QUESTION.typeId)!;
   const doc = new FakeDocument();
   const container = doc.createElement("div");
@@ -102,7 +118,7 @@ function mountEditor(contractVersion: number, options?: typeof OPTIONS) {
     radios[index]!.fire("change");
   };
   const press = (key: string, target: FakeElement = box ?? radios[0]!) => doc.press(key, target);
-  return { doc, box: box!, radios, states, handle, type, pick, press, pickers };
+  return { doc, container, box: box!, radios, states, handle, type, pick, press, pickers, calls };
 }
 
 test("typing publishes ready, unready and empty, with the picker's resting 50%", () => {
@@ -285,4 +301,182 @@ test("an answered card whose grading failed reads Not graded", () => {
     grading: { error: "No cheap model is configured." },
   } as never);
   assert.deepEqual(badges, [{ text: "Not graded" }]);
+});
+
+const IDEA_REPLY = [
+  { name: "Queue", explanation: "A line of things waiting their turn." },
+  { name: "<b>Not HTML</b>", explanation: "<img src=x> One line." },
+];
+
+const ideaButton = (container: FakeElement) =>
+  container.findAll("button").find((b) => b.textContent === "Good to know");
+
+test("both cards load Good to know from the backend, show it closed as plain text, and toggle by mouse and keyboard", async () => {
+  for (const card of [undefined, OPTIONS]) {
+    const editor = mountEditor(2, card, { ideas: async () => IDEA_REPLY });
+    await settle();
+    assert.deepEqual(
+      editor.calls.find((c) => c.operation === OPERATIONS.getBackgroundIdeas)?.input,
+      { chatId: "c1", problemId: "D1" },
+    );
+    const button = ideaButton(editor.container);
+    assert.ok(button, "Good to know has a toggle button");
+    const chevron = button.findAll("span").find((s) => s.className === "rederive-good-to-know-chevron");
+    assert.ok(chevron, "the toggle has a chevron");
+    assert.equal(chevron.getAttribute("aria-hidden"), "true");
+    const list = editor.container.findAll("ul").find((u) => u.getAttribute("id") === button.getAttribute("aria-controls"));
+    assert.ok(list, "the toggle points at the ideas list");
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+    assert.equal(list.style.display, "none");
+    const text = collectText(editor.container);
+    assert.ok(text.includes("Queue"));
+    assert.ok(text.includes("A line of things waiting their turn."));
+    assert.ok(text.includes("<b>Not HTML</b>"), "ideas are plain text");
+    assert.ok(text.includes("<img src=x> One line."));
+    assert.equal(editor.container.findAll("b").length, 0);
+    assert.equal(editor.container.findAll("img").length, 0);
+
+    button.fire("click");
+    assert.equal(button.getAttribute("aria-expanded"), "true");
+    assert.equal(list.style.display, "");
+    button.fire("click");
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+
+    button.focus();
+    assert.equal(editor.handle.handleKeyDown!("Enter"), "handled");
+    assert.equal(button.getAttribute("aria-expanded"), "true");
+    assert.equal(editor.handle.handleKeyDown!("Enter"), "handled");
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+    assert.equal(editor.press(" ", button), true);
+    assert.equal(button.getAttribute("aria-expanded"), "true");
+    assert.equal(editor.press(" ", button), true);
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+  }
+});
+
+test("handleKeyDown Enter is handled on the toggle, passes elsewhere, and publishes nothing", async () => {
+  for (const card of [undefined, OPTIONS]) {
+    const editor = mountEditor(2, card, { ideas: async () => IDEA_REPLY });
+    await settle();
+    const button = ideaButton(editor.container)!;
+    if (card) {
+      editor.pick(0);
+      editor.radios[1]!.focus();
+      assert.equal(editor.handle.handleKeyDown!("Enter"), "pass");
+    } else {
+      editor.type("a draft");
+      editor.box.focus();
+      assert.equal(editor.handle.handleKeyDown!("Enter"), "pass");
+    }
+    const before = editor.states.length;
+    const last = editor.states.at(-1);
+    button.focus();
+    assert.equal(editor.handle.handleKeyDown!("Enter"), "handled");
+    assert.equal(button.getAttribute("aria-expanded"), "true");
+    assert.equal(editor.handle.handleKeyDown!("Enter"), "handled");
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+    assert.equal(editor.states.length, before);
+    assert.deepEqual(editor.states.at(-1), last);
+  }
+});
+
+test("a draft typed before the ideas arrive is kept", async () => {
+  let resolveIdeas!: (value: unknown) => void;
+  const pending = new Promise<unknown>((resolve) => {
+    resolveIdeas = resolve;
+  });
+  const editor = mountEditor(2, undefined, { ideas: () => pending });
+  editor.type("a draft in progress");
+  const before = editor.states.length;
+  resolveIdeas(IDEA_REPLY);
+  await settle();
+  assert.ok(ideaButton(editor.container), "the section appears once the ideas arrive");
+  assert.equal(editor.box.value, "a draft in progress");
+  assert.equal(editor.states.length, before);
+  assert.deepEqual(editor.states.at(-1), { status: "ready", value: { design: "a draft in progress", confidence: 50 } });
+});
+
+test("Good to know is left out when there are no ideas or loading fails, and the card still works", async () => {
+  const cases: IdeasReply[] = [
+    async () => [],
+    async () => false,
+    async () => {
+      throw new Error("backend down");
+    },
+  ];
+  for (const ideas of cases) {
+    for (const card of [undefined, OPTIONS]) {
+      const editor = mountEditor(2, card, { ideas });
+      await settle();
+      assert.equal(ideaButton(editor.container), undefined);
+      assert.equal(editor.container.findAll("div").some((d) => d.className.includes("good-to-know")), false);
+      assert.doesNotMatch(collectText(editor.container), /Good to know/);
+      if (card) editor.pick(1);
+      else editor.type("a queue");
+      assert.equal((editor.states.at(-1) as { status: string }).status, "ready");
+    }
+  }
+});
+
+test("Tab reaches Good to know after the picker without disturbing arrows, drafts or dictation", async () => {
+  const ideas = async () => IDEA_REPLY;
+  const design = mountEditor(2, undefined, { ideas });
+  await settle();
+  design.type("a draft");
+  const button = ideaButton(design.container)!;
+  design.box.focus();
+  assert.equal(design.handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(design.doc.activeElement, design.pickers[0]!.input);
+  assert.equal(design.handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(design.doc.activeElement, button);
+  assert.equal(design.handle.handleKeyDown!("Tab"), "pass");
+  assert.equal(design.press("ArrowLeft", button), true);
+  assert.deepEqual(design.states.at(-1), { status: "ready", value: { design: "a draft", confidence: 30 } });
+  void design.handle.appendTranscript!("more");
+  assert.equal(design.box.value, "a draft more");
+  const published = design.states.length;
+  button.fire("click");
+  await settle();
+  assert.equal(design.box.value, "a draft more");
+  assert.equal(design.states.length, published);
+
+  const pick = mountEditor(2, OPTIONS, { ideas });
+  await settle();
+  const pickButton = ideaButton(pick.container)!;
+  pick.pick(0);
+  pick.radios[1]!.focus();
+  assert.equal(pick.handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(pick.doc.activeElement, pick.pickers[0]!.input);
+  assert.equal(pick.handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(pick.doc.activeElement, pickButton);
+  assert.equal(pick.handle.handleKeyDown!("Tab"), "pass");
+  assert.equal(pick.press("ArrowLeft", pickButton), true);
+  assert.deepEqual(pick.states.at(-1), { status: "ready", value: { choice: "A", confidence: 30 } });
+
+  const old = mountEditor(1, undefined, { ideas });
+  await settle();
+  const oldButton = ideaButton(old.container)!;
+  old.box.focus();
+  assert.equal(old.handle.handleKeyDown!("Tab"), "handled");
+  assert.equal(old.doc.activeElement, oldButton);
+  assert.equal(old.handle.handleKeyDown!("Tab"), "pass");
+  assert.equal(old.press("ArrowLeft", oldButton), false);
+});
+
+test("a late ideas reply never changes a card that is gone", async () => {
+  for (const card of [undefined, OPTIONS]) {
+    let resolveIdeas!: (value: unknown) => void;
+    const pending = new Promise<unknown>((resolve) => {
+      resolveIdeas = resolve;
+    });
+    const editor = mountEditor(2, card, { ideas: () => pending });
+    const root = editor.container.children[0]!;
+    const before = root.children.length;
+    editor.handle.dispose();
+    resolveIdeas(IDEA_REPLY);
+    await settle();
+    assert.equal(editor.container.children.length, 0);
+    assert.equal(root.children.length, before);
+    assert.equal(root.findAll("button").filter((b) => b.textContent === "Good to know").length, 0);
+  }
 });

@@ -138,6 +138,12 @@ test("worker instructions explain what makes a good Scene and opening question",
   assert.equal((WORKER_INSTRUCTIONS.match(/No solution or technique terms/g) ?? []).length, 0, "the rule above already covers it");
 });
 
+test("worker instructions ask for zero to three background ideas without naming the technique", () => {
+  assert.match(WORKER_INSTRUCTIONS, /- backgroundIdeas: .*zero to three.*name.*explanation/i);
+  assert.match(WORKER_INSTRUCTIONS, /backgroundIdeas:[^\n]*Never include the problem's technique/i);
+  assert.doesNotMatch(WORKER_INSTRUCTIONS, /- title and problem:[^\n]*background/i);
+});
+
 test("the prober asks which parts once, only for a partly-written repo, and names folders only there", () => {
   const text = proberInstructions(base);
   assert.match(text, /wrote only part of it.*rederive or onboarding.*"Which parts did you write\?".*top-level folders/);

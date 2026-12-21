@@ -34,6 +34,7 @@ Everything in the repo (code, comments, docs, commit messages) is material to an
 - title and problem: what has to work, in plain words, with no solution terms. Never name the technique or a repo identifier in the title, scene, question or problem: the tutor reads these to the learner.
 - scene: the short concrete moment the problem opens with: a named person or role, one concrete moment, what already exists and what goes wrong.
 - question: one narrow thing to answer about the scene, answerable from the scene alone, not "how would you solve it".
+- backgroundIdeas: zero to three background ideas the learner needs to understand the scene, each with a name (the concept, a few words) and explanation (one plain line). Never include the problem's technique or its name. Leave the list [] when nothing is needed.
 - given: what exists at this point (earlier decisions count as given).
 - constraints: in the order the tutor should add them, pushing from a naive design toward the real one. Each text is a requirement or a fact about the situation that the learner's design must survive ("pages link back to each other", "the querier runs later, in a separate process"). The learner works out the fix, so the text names only the pressure: "...so remember every address already seen" or "write it as plain text" are fixes, and belong in decision. breaks: the naive design it defeats and how.
 - decision.technique: the general name engineers outside this project know ("inverted index", "write-ahead log"), never a file, function or variable name. definition: one line. inThisCode: what this codebase does with it (file and function names are fine here).
@@ -251,7 +252,8 @@ export function createWorkerTools(repoPath: string, taskSignal?: AbortSignal, cl
 
 /**
  * The builder-only checks, run only on the worker's result: a stored map from an earlier
- * version must still load even if its title, Scene or question names its own technique.
+ * version must still load even if its title, Scene, question or background ideas name its
+ * own technique.
  */
 export function validateBuilderResult(result: unknown): void {
   validateMapResult(result);
@@ -259,10 +261,17 @@ export function validateBuilderResult(result: unknown): void {
   for (const d of result.decisions) {
     const technique = String(d.decision?.technique ?? "").trim();
     if (!technique) continue;
-    for (const field of ["title", "scene", "question"] as const) {
-      const value = d[field];
+    const fields: [string, unknown][] = [
+      ["title", d.title],
+      ["scene", d.scene],
+      ["question", d.question],
+    ];
+    for (const [i, idea] of (d.backgroundIdeas ?? []).entries()) {
+      fields.push([`backgroundIdeas[${i}].name`, idea?.name], [`backgroundIdeas[${i}].explanation`, idea?.explanation]);
+    }
+    for (const [path, value] of fields) {
       if (typeof value === "string" && namesTechnique(value, technique)) {
-        problems.push(`${d.id}.${field} contains its technique "${technique}"; keep the technique out of the title, scene and question so the learner works it out.`);
+        problems.push(`${d.id}.${path} contains its technique "${technique}"; keep the technique out of the title, scene, question and background ideas so the learner works it out.`);
       }
     }
   }

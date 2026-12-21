@@ -19,6 +19,20 @@ export const DecisionSchema = Type.Object(
       "The short concrete moment the problem opens with: a named person or role, one concrete moment, what already exists and what goes wrong.",
     ),
     question: Text("One narrow question about the Scene, answerable from it."),
+    backgroundIdeas: Type.Array(
+      Type.Object(
+        {
+          name: Text("The background concept, in a few words, without naming the problem's technique.", 120),
+          explanation: Text("One plain line explaining it, without naming the problem's technique.", 300),
+        },
+        { additionalProperties: false },
+      ),
+      {
+        minItems: 0,
+        maxItems: 3,
+        description: "Zero to three background ideas the learner needs to understand the Scene; may be empty.",
+      },
+    ),
     given: Text("What already exists at this point in the build order."),
     constraints: Type.Array(
       Type.Object(
@@ -79,9 +93,9 @@ type WorkerDecision = Static<typeof DecisionSchema>;
 type WorkerOption = WorkerDecision["options"][number];
 /** A map option. Maps built before step 9 have no `real`/`failsAt`. */
 export type DecisionOption = Omit<WorkerOption, "real"> & Partial<Pick<WorkerOption, "real">>;
-/** A map decision. Maps built before step 8 have no `files`; before 0.5.0, no `scene` or `question`. */
-export type Decision = Omit<WorkerDecision, "files" | "scene" | "question" | "options"> &
-  Partial<Pick<WorkerDecision, "files" | "scene" | "question">> & { options: DecisionOption[] };
+/** A map decision. Maps built before step 8 have no `files`; before 0.5.0, no `scene`, `question` or `backgroundIdeas`. */
+export type Decision = Omit<WorkerDecision, "files" | "scene" | "question" | "backgroundIdeas" | "options"> &
+  Partial<Pick<WorkerDecision, "files" | "scene" | "question" | "backgroundIdeas">> & { options: DecisionOption[] };
 
 export const OPTION_LETTERS = ["A", "B", "C", "D"] as const;
 
@@ -217,6 +231,9 @@ export function renderMapMarkdown(map: StoredMap): string {
       `- Decision: ${d.decision.technique}: ${d.decision.definition} In this code: ${d.decision.inThisCode}`,
       "- Options:",
       ...d.options.map((o) => `  - ${o.approach}: ${o.tradeoff}${optionMark(o)}`),
+      ...(d.backgroundIdeas?.length
+        ? ["- Good to know:", ...d.backgroundIdeas.map((idea) => `  - ${idea.name}: ${idea.explanation}`)]
+        : []),
       ...(d.files ? [`- Files: ${d.files.join(", ")}`] : []),
       `- Evidence: ${d.evidence}`,
     );

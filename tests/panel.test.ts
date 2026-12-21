@@ -34,6 +34,7 @@ function hiddenMap() {
     problem: visible?.problem ?? secret(n, "PROBLEM"),
     scene: visible?.scene ?? secret(n, "SCENE"),
     question: secret(n, "QUESTION"),
+    backgroundIdeas: [{ name: secret(n, "IDEA_NAME"), explanation: secret(n, "IDEA_LINE") }],
     given: secret(n, "GIVEN"),
     constraints: [
       { text: visible?.constraint ?? secret(n, "CONSTRAINT_1"), breaks: secret(n, "BREAK_1") },
@@ -234,6 +235,77 @@ test("the operation validates the chat id", async () => {
   const { getPanel } = await setup();
   await assert.rejects(getPanel({}), /chat id is required/i);
   await assert.rejects(getPanel({ chatId: "" }), /chat id is required/i);
+});
+
+test("background ideas load by chat and Problem, and only return that Problem's ideas", async () => {
+  const { call } = await setup();
+  const getIdeas = (input: unknown) => call(OPERATIONS.getBackgroundIdeas, input) as Promise<any>;
+  await assert.rejects(getIdeas({}), /chat id is required/i);
+  assert.deepEqual(await getIdeas({ chatId: "c1", problemId: 42 }), []);
+
+  const d1 = await getIdeas({ chatId: "c1", problemId: "D1" });
+  assert.deepEqual(d1, [{ name: "SECRET_D1_IDEA_NAME", explanation: "SECRET_D1_IDEA_LINE" }]);
+  assert.deepEqual(Object.keys(d1[0]!).sort(), ["explanation", "name"]);
+  assert.deepEqual(await getIdeas({ chatId: "c1", problemId: "D2" }), [
+    { name: "SECRET_D2_IDEA_NAME", explanation: "SECRET_D2_IDEA_LINE" },
+  ]);
+
+  // An unknown Problem, and an older map with no ideas, return nothing.
+  assert.deepEqual(await getIdeas({ chatId: "c1", problemId: "D9" }), []);
+  const old = hiddenMap();
+  for (const d of old.decisions) Reflect.deleteProperty(d, "backgroundIdeas");
+  const oldSetup = await setup({ map: old as ReturnType<typeof hiddenMap> });
+  assert.deepEqual((await oldSetup.call(OPERATIONS.getBackgroundIdeas, { chatId: "c1", problemId: "D1" })) as unknown, []);
+
+  // No hidden map text beyond the requested Problem's ideas is returned.
+  const text = JSON.stringify(d1);
+  for (const secret of [
+    "SECRET_D1_TECHNIQUE", "SECRET_D1_DEFINITION", "SECRET_D1_IN_CODE", "SECRET_D1_PROBLEM", "SECRET_D1_QUESTION",
+    "SECRET_D1_GIVEN", "SECRET_D1_CONSTRAINT", "SECRET_D1_OPTION", "SECRET_D1_TRADE", "SECRET_D1_EVIDENCE",
+    "SECRET_D1_FILE", "SECRET_ROOT_PROBLEM", "SECRET_D2_IDEA_NAME", "SECRET_D2_IDEA_LINE", "SECRET_D2_TECHNIQUE",
+  ]) {
+    assert.equal(text.includes(secret), false, `background ideas leaked ${secret}`);
+  }
+});
+
+test("background ideas are empty with no repo, no map, or a build in progress", async () => {
+  const input = { chatId: "c1", problemId: "D1" };
+  const noRepo = await setup({ noRepo: true });
+  assert.deepEqual((await noRepo.call(OPERATIONS.getBackgroundIdeas, input)) as unknown, []);
+
+  const noMap = await setup({ map: null });
+  assert.deepEqual((await noMap.call(OPERATIONS.getBackgroundIdeas, input)) as unknown, []);
+
+  const running = {
+    version: 1, id: "build-running", definitionId: "build-map", status: "running", requestId: "x",
+    input: { repoId: REPO.id, repoName: "tiny", repoPath: "unused", builtFrom: "abc1234" },
+    prompt: "", model: { provider: "p", id: "m" }, purpose: "background", maxTurns: 30,
+    createdAt: BUILT_AT, updatedAt: BUILT_AT, messages: [], turns: 0,
+  } as unknown as PluginTaskSnapshot;
+  const building = await setup({ tasks: [running] });
+  assert.deepEqual((await building.call(OPERATIONS.getBackgroundIdeas, input)) as unknown, []);
+});
+
+test("blank or malformed background ideas in a stored map are left out", async () => {
+  const map = hiddenMap();
+  Reflect.set(map.decisions[0]!, "backgroundIdeas", [
+    { name: "", explanation: "Blank name." },
+    { name: "   ", explanation: "Blank name." },
+    { name: "Keep", explanation: "   " },
+    null,
+    { name: 42, explanation: "Wrong type." },
+    "not an object",
+    { name: "First", explanation: "First valid line." },
+    { name: "Second", explanation: "Second valid line." },
+    { name: "Third", explanation: "Third valid line." },
+    { name: "Fourth", explanation: "Over the limit." },
+  ]);
+  const { call } = await setup({ map });
+  assert.deepEqual(await call(OPERATIONS.getBackgroundIdeas, { chatId: "c1", problemId: "D1" }), [
+    { name: "First", explanation: "First valid line." },
+    { name: "Second", explanation: "Second valid line." },
+    { name: "Third", explanation: "Third valid line." },
+  ]);
 });
 
 test("a posed card makes its problem current, whether answered or not, and loading it does not", async () => {
@@ -1170,6 +1242,7 @@ test("the result never contains hidden map text, only allowed fields", async () 
         d.problem,
         ...(visible ? [] : [d.scene]),
         d.question,
+        ...d.backgroundIdeas.flatMap((idea) => [idea.name, idea.explanation]),
         d.given,
         ...d.constraints.flatMap((c, i) => [
           ...(visible && i === 0 ? [] : [c.text]),
@@ -1192,7 +1265,7 @@ test("the result never contains hidden map text, only allowed fields", async () 
   for (const id of map.decisions.map((d) => d.id)) {
     assert.equal(text.includes(id), false, `result leaked problem id ${id}`);
   }
-  for (const fieldName of ["rootProblem", "rootTitle", "decision", "options", "evidence", "files", "given", "breaks", "scene", "question", "thinking", "readingThinking", "grading", "gradedBy", "notes", "todo", "remaining", "count", "total", "problemId"]) {
+  for (const fieldName of ["rootProblem", "rootTitle", "decision", "options", "evidence", "files", "given", "breaks", "scene", "question", "backgroundIdeas", "thinking", "readingThinking", "grading", "gradedBy", "notes", "todo", "remaining", "count", "total", "problemId"]) {
     assert.equal(text.includes(fieldName), false, `result leaked ${fieldName}`);
   }
 });

@@ -6,7 +6,7 @@ import type { PluginBackendContext } from "learnharness-plugin-api";
 import { writeFileAtomic } from "./atomic.ts";
 import { proberInstructions, teacherInstructions } from "./instructions.ts";
 import { MapStore } from "./map-store.ts";
-import { emptyPanel, MAX_SOURCE_CHARS, OPERATIONS, PANEL_REFRESH_TOPIC, type LogView, type PanelView, type PendingStart, type StartRederiveResult } from "./names.ts";
+import { emptyPanel, MAX_SOURCE_CHARS, OPERATIONS, PANEL_REFRESH_TOPIC, type BackgroundIdea, type LogView, type PanelView, type PendingStart, type StartRederiveResult } from "./names.ts";
 import { createDesignQuestionType, createPickQuestionType } from "./grading.ts";
 import { panelView } from "./panel.ts";
 import { SessionStore } from "./sessions.ts";
@@ -229,5 +229,25 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
     const course = await maps.course(state.repo.id);
     if (course.state !== "ready") return emptyPanel(state.repo.name);
     return panelView(ctx.learning.getSession(chatId), course, state.repo.name, state.repoChangedAt);
+  });
+
+  // "Good to know" on the graded cards: only the requested Problem's background ideas,
+  // loaded from the map so the tutor cannot pass, reword or leave them out.
+  ctx.handle(OPERATIONS.getBackgroundIdeas, async (input): Promise<BackgroundIdea[]> => {
+    const chatId = parseChatId(input);
+    const problemId = asRecord(input).problemId;
+    if (typeof problemId !== "string" || !problemId) return [];
+    const state = await store.getChat(chatId);
+    if (!state.repo) return [];
+    const course = await maps.course(state.repo.id);
+    if (course.state !== "ready") return [];
+    const ideas = course.problems.find((p) => p.decision.id === problemId)?.decision.backgroundIdeas;
+    if (!Array.isArray(ideas)) return [];
+    return ideas
+      .filter((idea): idea is BackgroundIdea =>
+        typeof idea?.name === "string" && idea.name.trim() !== ""
+        && typeof idea?.explanation === "string" && idea.explanation.trim() !== "")
+      .slice(0, 3)
+      .map(({ name, explanation }) => ({ name, explanation }));
   });
 }
