@@ -1,7 +1,12 @@
 // The Rederive side panel: the current problem, the constraints given so far, the
 // learner's attempts, the Trail, and the log dialog button. All text is plain text,
 // styled with host theme tokens in one column.
-import type { PluginFrontendContext, PluginSidePanelContext } from "learnharness-plugin-api";
+import type {
+  PluginFrontendContext,
+  PluginPopoverProps,
+  PluginSidePanelContext,
+  PluginWidgetHandle,
+} from "learnharness-plugin-api";
 import { TONE_COLORS } from "./design-view.ts";
 import {
   errorMessage,
@@ -13,13 +18,27 @@ import {
   type PanelAttempt,
   type PanelView,
   type TrailEntry,
+  type TrailPopup,
 } from "./names.ts";
 
 const PANEL_ID = "rederive-panel";
 
+interface RenderedTrail {
+  key: string;
+  entry: TrailEntry;
+  item: HTMLLIElement;
+  arrow: HTMLSpanElement | null;
+  button: HTMLButtonElement;
+}
+
 interface RenderState {
   expanded: Set<string>;
   buttons: Map<string, HTMLButtonElement>;
+  trailSection: HTMLElement | null;
+  trailList: HTMLOListElement | null;
+  trailEmpty: HTMLElement | null;
+  trailItems: RenderedTrail[];
+  popover: { anchor: HTMLButtonElement; handle: PluginWidgetHandle<PluginPopoverProps> } | null;
 }
 
 function muted(doc: Document, text: string): HTMLElement {
@@ -89,42 +108,207 @@ function attemptButton(doc: Document, attempt: PanelAttempt, state: RenderState)
   return button;
 }
 
-function trailSection(doc: Document, entries: TrailEntry[]): HTMLElement {
-  const s = section(doc, "Trail");
-  if (entries.length === 0) {
-    s.append(muted(doc, "Nothing on the trail yet."));
-    return s;
+function trailStateLabel(state: TrailEntry["state"]): string {
+  return state === "root" ? "root problem" : state;
+}
+
+function popupLabel(doc: Document, text: string): HTMLElement {
+  const label = doc.createElement("span");
+  label.className = "rederive-popup-label";
+  label.textContent = text;
+  return label;
+}
+
+function popupField(doc: Document, label: string, content: HTMLElement): HTMLElement {
+  const field = doc.createElement("div");
+  field.className = "rederive-popup-field";
+  field.append(popupLabel(doc, label), content);
+  return field;
+}
+
+function popupText(doc: Document, value: string): HTMLElement {
+  const p = doc.createElement("p");
+  p.textContent = value;
+  return p;
+}
+
+// The host renders popover content in a portal outside the panel, so its styles are not nested here.
+function popupContent(doc: Document, popup: TrailPopup): HTMLElement {
+  const root = doc.createElement("div");
+  root.className = "rederive-popup";
+  if (popup.kind === "text") {
+    root.append(popupText(doc, popup.text));
+    return root;
   }
-  const list = doc.createElement("ol");
-  list.className = "rederive-panel-trail";
-  entries.forEach((entry, index) => {
-    const item = doc.createElement("li");
-    item.className = "rederive-panel-trail-item";
-    if (index > 0) {
+  const techniqueText = doc.createElement("p");
+  const name = doc.createElement("span");
+  name.className = "rederive-popup-technique";
+  name.textContent = popup.technique;
+  const definition = doc.createElement("span");
+  definition.textContent = `: ${popup.definition}`;
+  techniqueText.append(name, definition);
+  root.append(
+    popupField(doc, "Problem", popupText(doc, popup.problem)),
+    popupField(doc, "Technique", techniqueText),
+    popupField(doc, "How this repo does it", popupText(doc, popup.inThisCode)),
+  );
+  if (popup.files.length > 0) {
+    const list = doc.createElement("ul");
+    list.className = "rederive-popup-files";
+    for (const file of popup.files) {
+      const li = doc.createElement("li");
+      li.textContent = file;
+      list.append(li);
+    }
+    root.append(popupField(doc, "Files", list));
+  }
+  return root;
+}
+
+function trailKey(entry: TrailEntry): string {
+  return JSON.stringify(entry);
+}
+
+function disposeTrailPopover(state: RenderState): void {
+  state.popover?.handle.dispose();
+  state.popover = null;
+}
+
+function resetTrail(state: RenderState): void {
+  disposeTrailPopover(state);
+  state.trailSection = null;
+  state.trailList = null;
+  state.trailEmpty = null;
+  state.trailItems = [];
+}
+
+function openTrailPopover(
+  ctx: PluginFrontendContext,
+  signal: AbortSignal,
+  rendered: RenderedTrail,
+  state: RenderState,
+): void {
+  const previous = state.popover;
+  if (previous && previous.anchor !== rendered.button) disposeTrailPopover(state);
+  const handle = ctx.ui.openPopover(
+    rendered.button,
+    {
+      title: rendered.entry.title,
+      content: (container) => {
+        container.replaceChildren(popupContent(container.ownerDocument, rendered.entry.popup));
+        return () => container.replaceChildren();
+      },
+      onClose: () => {
+        if (state.popover?.anchor === rendered.button) state.popover = null;
+      },
+    },
+    { signal },
+  );
+  // A repeated call on the same anchor makes the host close the open popup and return an
+  // inert handle; that popup's onClose has already cleared state.popover.
+  if (state.popover !== null || previous?.anchor !== rendered.button) {
+    state.popover = { anchor: rendered.button, handle };
+  }
+}
+
+function createTrailItem(
+  doc: Document,
+  entry: TrailEntry,
+  key: string,
+  ctx: PluginFrontendContext,
+  signal: AbortSignal,
+  state: RenderState,
+): RenderedTrail {
+  const item = doc.createElement("li");
+  item.className = "rederive-panel-trail-item";
+  const button = doc.createElement("button");
+  button.type = "button";
+  button.className = "rederive-panel-trail-entry";
+  button.setAttribute("data-state", entry.state);
+  const title = doc.createElement("span");
+  title.className = "rederive-panel-trail-title";
+  title.textContent = entry.title;
+  const stateText = doc.createElement("span");
+  stateText.className = "rederive-panel-trail-state";
+  stateText.textContent = trailStateLabel(entry.state);
+  button.setAttribute("aria-label", `${entry.title}, ${stateText.textContent}`);
+  button.append(title, stateText);
+  item.append(button);
+  const rendered: RenderedTrail = { key, entry, item, arrow: null, button };
+  button.addEventListener("click", () => openTrailPopover(ctx, signal, rendered, state));
+  return rendered;
+}
+
+function updateTrail(
+  doc: Document,
+  entries: TrailEntry[],
+  ctx: PluginFrontendContext,
+  signal: AbortSignal,
+  state: RenderState,
+): HTMLElement {
+  if (!state.trailSection) state.trailSection = section(doc, "Trail");
+  const trailSectionEl = state.trailSection;
+  if (entries.length === 0) {
+    disposeTrailPopover(state);
+    state.trailItems = [];
+    if (state.trailList) {
+      state.trailList.remove();
+      state.trailList = null;
+    }
+    if (!state.trailEmpty) state.trailEmpty = muted(doc, "Nothing on the trail yet.");
+    trailSectionEl.append(state.trailEmpty);
+    return trailSectionEl;
+  }
+  state.trailEmpty?.remove();
+  if (!state.trailList) {
+    state.trailList = doc.createElement("ol");
+    state.trailList.className = "rederive-panel-trail";
+    trailSectionEl.append(state.trailList);
+  }
+  const list = state.trailList;
+  const pool = state.trailItems.slice();
+  const next: RenderedTrail[] = [];
+  for (const entry of entries) {
+    const key = trailKey(entry);
+    const at = pool.findIndex((item) => item.key === key);
+    let rendered: RenderedTrail;
+    if (at !== -1) {
+      rendered = pool.splice(at, 1)[0]!;
+    } else {
+      rendered = createTrailItem(doc, entry, key, ctx, signal, state);
+    }
+    next.push(rendered);
+  }
+  for (const old of pool) {
+    if (state.popover?.anchor === old.button) disposeTrailPopover(state);
+    old.item.remove();
+  }
+  state.trailItems = next;
+  next.forEach((rendered, index) => {
+    if (index > 0 && !rendered.arrow) {
       const arrow = doc.createElement("span");
       arrow.className = "rederive-panel-trail-arrow";
       arrow.setAttribute("aria-hidden", "true");
       arrow.textContent = "↓";
-      item.append(arrow);
+      rendered.arrow = arrow;
+      rendered.item.insertBefore(arrow, rendered.button);
+    } else if (index === 0 && rendered.arrow) {
+      rendered.arrow.remove();
+      rendered.arrow = null;
     }
-    const box = doc.createElement("div");
-    box.className = "rederive-panel-trail-entry";
-    box.setAttribute("data-state", entry.state);
-    const title = doc.createElement("span");
-    title.className = "rederive-panel-trail-title";
-    title.textContent = entry.title;
-    const state = doc.createElement("span");
-    state.className = "rederive-panel-trail-state";
-    state.textContent = entry.state === "root" ? "root problem" : entry.state;
-    box.append(title, state);
-    item.append(box);
-    list.append(item);
+    const current = list.children[index] ?? null;
+    if (current !== rendered.item) list.insertBefore(rendered.item, current);
   });
-  s.append(list);
-  return s;
+  return trailSectionEl;
 }
 
-function renderView(content: HTMLElement, view: PanelView, state: RenderState): void {
+function renderView(
+  content: HTMLElement,
+  view: PanelView,
+  ctx: PluginFrontendContext,
+  signal: AbortSignal,
+  state: RenderState,
+): void {
   const doc = content.ownerDocument;
   const focusedId = [...state.buttons].find(([, button]) => button === doc.activeElement)?.[0] ?? null;
   state.buttons.clear();
@@ -162,9 +346,18 @@ function renderView(content: HTMLElement, view: PanelView, state: RenderState): 
     attemptsSection.append(list);
   }
 
-  const trail = trailSection(doc, view.trail);
-
-  content.replaceChildren(current, constraints, attemptsSection, trail);
+  const trail = updateTrail(doc, view.trail, ctx, signal, state);
+  // Keep the persistent Trail subtree attached so an open popover's anchor is not detached.
+  if (!content.contains(trail)) {
+    content.replaceChildren(current, constraints, attemptsSection, trail);
+  } else {
+    for (const child of [...content.children]) {
+      if (child !== trail) child.remove();
+    }
+    content.insertBefore(current, trail);
+    content.insertBefore(constraints, trail);
+    content.insertBefore(attemptsSection, trail);
+  }
   if (focusedId !== null) state.buttons.get(focusedId)?.focus({ preventScroll: true });
 }
 
@@ -262,7 +455,15 @@ function mountPanel(
   let requestId = 0;
   let rendered = false;
   let disposed = false;
-  const state: RenderState = { expanded: new Set(), buttons: new Map() };
+  const state: RenderState = {
+    expanded: new Set(),
+    buttons: new Map(),
+    trailSection: null,
+    trailList: null,
+    trailEmpty: null,
+    trailItems: [],
+    popover: null,
+  };
 
   const doc = container.ownerDocument;
   const root = panelRoot(container);
@@ -301,13 +502,14 @@ function mountPanel(
       const view = await ctx.call<PanelView>(OPERATIONS.getPanel, { chatId });
       if (signal.aborted || disposed || id !== requestId) return;
       if (view.repoName === null) {
+        resetTrail(state);
         content.replaceChildren();
         state.buttons.clear();
         noRepo.style.display = "";
         footer.style.display = "none";
       } else {
         noRepo.style.display = "none";
-        renderView(content, view, state);
+        renderView(content, view, ctx, signal, state);
         footer.style.display = "";
       }
       rendered = true;
@@ -340,6 +542,7 @@ function mountPanel(
     offEvent();
     offNotification();
     offResync();
+    disposeTrailPopover(state);
     startMain.dispose();
     startFooter.dispose();
     logButton.dispose();
