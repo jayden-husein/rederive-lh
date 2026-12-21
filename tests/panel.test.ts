@@ -7,7 +7,8 @@ import { after, test } from "node:test";
 import type { PluginBackendContext, PluginTaskSnapshot } from "learnharness-plugin-api";
 import { activate } from "../src/backend.ts";
 import { OPERATIONS, PANEL_REFRESH_TOPIC } from "../src/names.ts";
-import { removeDir, tempDir } from "./helpers.ts";
+import { repoId } from "../src/repo.ts";
+import { removeDir, succeededTask, tempDir } from "./helpers.ts";
 
 const dirs: string[] = [];
 after(() => dirs.forEach(removeDir));
@@ -21,6 +22,8 @@ function temp(prefix: string): string {
 const BUILT_AT = "2026-11-20T10:00:00.000Z";
 const BUILT_MS = Date.parse(BUILT_AT);
 const REPO = { id: "r1", name: "tiny", kind: "local", source: "C:\\tiny", path: "C:\\tiny", openedAt: "2026-11-19T10:00:00.000Z" };
+const ROOT_TITLE = "Find pages by a word";
+const ROOT = { title: ROOT_TITLE, state: "root" };
 
 /** A finished map where every hidden field of every problem has its own unique text. */
 function hiddenMap() {
@@ -54,6 +57,7 @@ function hiddenMap() {
     builtFrom: "abc1234",
     builtAt: BUILT_AT,
     taskId: "t1",
+    rootTitle: ROOT_TITLE,
     rootProblem: "SECRET_ROOT_PROBLEM",
     decisions: [
       decision(1, { title: "Problem title one", problem: "Problem text one", scene: "Scene one", constraint: "Visible constraint one" }),
@@ -223,7 +227,7 @@ async function setup(options: SetupOptions = {}) {
 
 test("with no repo open the panel operation returns no repo and no problem", async () => {
   const { getPanel } = await setup({ noRepo: true });
-  assert.deepEqual(await getPanel(), { repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  assert.deepEqual(await getPanel(), { repoName: null, problem: null, constraints: [], attempts: [], trail: [] });
 });
 
 test("the operation validates the chat id", async () => {
@@ -236,7 +240,7 @@ test("a posed card makes its problem current, whether answered or not, and loadi
   const loaded = await setup({
     messages: [toolResult(BUILT_MS + 1000, "rederive_next_problem", { id: "D1", state: "loaded", revisit: false })],
   });
-  assert.deepEqual(await loaded.getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  assert.deepEqual(await loaded.getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] });
 
   const posed = await setup({ messages: [cardMessage(BUILT_MS + 1000, "D1", 1)] });
   assert.deepEqual(await posed.getPanel(), {
@@ -244,8 +248,7 @@ test("a posed card makes its problem current, whether answered or not, and loadi
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [ROOT, { title: "Problem title one", state: "current" }],
   });
 
   const answered = await setup({ messages: [cardMessage(BUILT_MS + 1000, "D1", 1), oldAnswer(BUILT_MS + 2000)] });
@@ -254,8 +257,7 @@ test("a posed card makes its problem current, whether answered or not, and loadi
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [ROOT, { title: "Problem title one", state: "current" }],
   });
 });
 
@@ -284,8 +286,7 @@ test("constraints appear with the highest count used by the problem's cards sinc
     problem: { title: "Second title", text: "Second scene" },
     constraints: ["Second constraint"],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [ROOT, { title: "Second title", state: "current" }],
   });
 });
 
@@ -297,7 +298,7 @@ test("logging or skipping the current problem clears it until the next card", as
         toolResult(BUILT_MS + 2000, toolName, { id: "D1", skipped: toolName === "rederive_skip_problem", nextProblemId: "D2" }),
       ],
     });
-    assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] }, toolName);
+    assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] }, toolName);
   }
 
   // The next card brings a problem back.
@@ -327,7 +328,7 @@ test("cards from before the current map was built are ignored", async () => {
       toolResult(BUILT_MS - 4000, "rederive_log_problem", { id: "D1", skipped: false, nextProblemId: "D2" }),
     ],
   });
-  assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] });
 
   const fresh = await setup({ messages: [cardMessage(BUILT_MS + 1000, "D1", 1)] });
   assert.deepEqual((await fresh.getPanel()).problem, { title: "Problem title one", text: "Scene one" });
@@ -342,7 +343,7 @@ test("cards from before the chat switched to its current repo are ignored; old s
       cardMessage(BUILT_MS + 1000, "D1", 1), // after the map, before the repo switch
     ],
   });
-  assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] });
 
   const after = await setup({
     repoChangedAt: switchedAt,
@@ -368,27 +369,145 @@ test("while a map is being built or missing, and with no repo, nothing shows and
     messages: [cardMessage(BUILT_MS + 1000, "D1", 1)],
     log,
   });
-  assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] });
 
   const noMap = await setup({ map: null, messages: [cardMessage(BUILT_MS + 1000, "D1", 1)], log });
-  assert.deepEqual(await noMap.getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  assert.deepEqual(await noMap.getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] });
 
   const noRepo = await setup({ noRepo: true, log });
-  assert.deepEqual(await noRepo.getPanel(), { repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  assert.deepEqual(await noRepo.getPanel(), { repoName: null, problem: null, constraints: [], attempts: [], trail: [] });
 });
 
-test("finished lists every finished problem from the repo log, earlier chats included, in logged order", async () => {
+test("the Trail lists every finished problem from the repo log, earlier chats included, in latest-entry order after the root", async () => {
   const log = doneSection("D2", "Second title") + "\n" + doneSection("D1", "Problem title one");
   const { getPanel } = await setup({ log, messages: [] });
   const result = await getPanel();
-  assert.deepEqual(result.finished, [
-    { title: "Second title", explained: false },
-    { title: "Problem title one", explained: false },
+  assert.deepEqual(result.trail, [
+    ROOT,
+    { title: "Second title", state: "finished" },
+    { title: "Problem title one", state: "finished" },
   ]);
-  assert.deepEqual(result.skipped, []);
 });
 
-test("log entries whose ids are not in the map are left out of both lists", async () => {
+test("a finished or skipped Problem sits where its latest log entry puts it", async () => {
+  const log =
+    skipSection("D1", "Problem title one") + "\n" +
+    doneSection("D2", "Second title") + "\n" +
+    skipSection("D3", "SECRET_D3_TITLE") + "\n" +
+    doneSection("D1", "Problem title one");
+  const { getPanel } = await setup({ log });
+  assert.deepEqual((await getPanel()).trail, [
+    ROOT,
+    { title: "Second title", state: "finished" },
+    { title: "SECRET_D3_TITLE", state: "skipped" },
+    { title: "Problem title one", state: "finished" },
+  ]);
+});
+
+test("re-skipping a Problem moves it to the end of the Trail", async () => {
+  const log =
+    skipSection("D1", "Problem title one") + "\n" +
+    skipSection("D2", "Second title") + "\n" +
+    skipSection("D1", "Problem title one");
+  const { getPanel } = await setup({ log });
+  assert.deepEqual((await getPanel()).trail, [
+    ROOT,
+    { title: "Second title", state: "skipped" },
+    { title: "Problem title one", state: "skipped" },
+  ]);
+});
+
+test("a rebuild with keepProgress keeps matching log entries on the Trail", async () => {
+  const built = hiddenMap();
+  const task = succeededTask("t2", REPO.id, "2026-11-21T10:00:00.000Z", {
+    rootTitle: "Rebuilt root",
+    rootProblem: built.rootProblem,
+    decisions: built.decisions,
+  });
+  const keepTask = {
+    ...task,
+    input: { ...(task.input as Record<string, unknown>), keepProgress: true },
+  } as PluginTaskSnapshot;
+  const log =
+    doneSection("D1", "Problem title one", ["how: explained to them, not derived"]) + "\n" +
+    skipSection("D2", "Second title");
+  const { getPanel } = await setup({ tasks: [keepTask], log, messages: [] });
+  assert.deepEqual((await getPanel()).trail, [
+    { title: "Rebuilt root", state: "root" },
+    { title: "Problem title one", state: "explained" },
+    { title: "Second title", state: "skipped" },
+  ]);
+});
+
+test("a repo switch follows the new repo's log and not both repos' Trails", async () => {
+  const { getPanel, call, dataDirectory } = await setup({ log: doneSection("D1", "Problem title one") });
+  assert.deepEqual((await getPanel()).trail, [ROOT, { title: "Problem title one", state: "finished" }]);
+
+  const other = temp("other-repo");
+  const rid = repoId({ kind: "local", path: other });
+  const otherMap = hiddenMap();
+  const repoDir = join(dataDirectory, "repos", rid);
+  mkdirSync(repoDir, { recursive: true });
+  writeFileSync(join(repoDir, "map.json"), JSON.stringify({
+    ...otherMap,
+    rootTitle: "Other root title",
+    decisions: otherMap.decisions.map((d, i) => ({ ...d, title: `Other problem ${i + 1}` })),
+  }));
+  writeFileSync(join(repoDir, "log.md"), doneSection("D2", "Other problem 2"));
+  await call(OPERATIONS.startRederive, { chatId: "c1", source: other });
+  const switched = await getPanel();
+  assert.deepEqual(switched.trail, [
+    { title: "Other root title", state: "root" },
+    { title: "Other problem 2", state: "finished" },
+  ]);
+  const text = JSON.stringify(switched);
+  assert.equal(text.includes("Problem title one"), false);
+  assert.equal(text.includes(ROOT_TITLE), false);
+});
+
+test("the Trail stays empty before the first Problem opens and after a fresh rebuild", async () => {
+  const before = await setup({ messages: [] });
+  const beforeResult = await before.getPanel();
+  assert.deepEqual(beforeResult.trail, []);
+  const beforeText = JSON.stringify(beforeResult);
+  assert.equal(beforeText.includes(ROOT_TITLE), false, "the root title is not shown before the first Problem opens");
+  assert.equal(beforeText.includes("SECRET_D"), false, "no untouched Problem title is returned");
+
+  const freshBuild = succeededTask("t2", REPO.id, "2026-11-21T10:00:00.000Z");
+  const fresh = await setup({ log: doneSection("D1", "Problem title one"), tasks: [freshBuild] });
+  assert.deepEqual((await fresh.getPanel()).trail, []);
+});
+
+test("a Problem opened and left without being logged or skipped is not on the Trail until it opens again", async () => {
+  const left = await setup({
+    messages: [cardMessage(BUILT_MS + 1000, "D1", 1), cardMessage(BUILT_MS + 2000, "D2", 1)],
+  });
+  assert.deepEqual((await left.getPanel()).trail, [ROOT, { title: "Second title", state: "current" }]);
+
+  const again = await setup({
+    messages: [
+      cardMessage(BUILT_MS + 1000, "D1", 1),
+      cardMessage(BUILT_MS + 2000, "D2", 1),
+      cardMessage(BUILT_MS + 3000, "D1", 1),
+    ],
+  });
+  assert.deepEqual((await again.getPanel()).trail, [ROOT, { title: "Problem title one", state: "current" }]);
+});
+
+test("a stored map without a root title still loads and its root box says The root problem", async () => {
+  const oldMap = hiddenMap() as { rootTitle?: string };
+  delete oldMap.rootTitle;
+  const { getPanel } = await setup({
+    map: oldMap as ReturnType<typeof hiddenMap>,
+    log: doneSection("D1", "Problem title one"),
+  });
+  assert.deepEqual((await getPanel()).trail, [
+    { title: "The root problem", state: "root" },
+    { title: "Problem title one", state: "finished" },
+  ]);
+});
+
+test("log entries whose ids are not in the map are left out of the Trail", async () => {
   const log =
     doneSection("D9", "Unknown done") + "\n" +
     skipSection("D8", "Unknown skipped") + "\n" +
@@ -396,8 +515,11 @@ test("log entries whose ids are not in the map are left out of both lists", asyn
     skipSection("D2", "Second title");
   const { getPanel } = await setup({ log });
   const result = await getPanel();
-  assert.deepEqual(result.finished, [{ title: "Problem title one", explained: false }]);
-  assert.deepEqual(result.skipped, ["Second title"]);
+  assert.deepEqual(result.trail, [
+    ROOT,
+    { title: "Problem title one", state: "finished" },
+    { title: "Second title", state: "skipped" },
+  ]);
   assert.equal(JSON.stringify(result).includes("Unknown"), false);
 });
 
@@ -406,9 +528,10 @@ test("explained problems are marked, and notes that only contain the wording are
     doneSection("D1", "Problem title one", ["how: explained to them, not derived"]) + "\n" +
     doneSection("D2", "Second title", ["did ok: how: explained to them, not derived"]);
   const { getPanel } = await setup({ log });
-  assert.deepEqual((await getPanel()).finished, [
-    { title: "Problem title one", explained: true },
-    { title: "Second title", explained: false },
+  assert.deepEqual((await getPanel()).trail, [
+    ROOT,
+    { title: "Problem title one", state: "explained" },
+    { title: "Second title", state: "finished" },
   ]);
 });
 
@@ -416,8 +539,7 @@ test("logs from earlier versions and logs with Windows line endings read correct
   const oldLog = ["## D2. Second title", "struggled with: s", "found on their own: f", "did well: w", "did ok: o", ""].join("\n");
   const old = await setup({ log: oldLog });
   const oldResult = await old.getPanel();
-  assert.deepEqual(oldResult.finished, [{ title: "Second title", explained: false }]);
-  assert.deepEqual(oldResult.skipped, []);
+  assert.deepEqual(oldResult.trail, [ROOT, { title: "Second title", state: "finished" }]);
 
   const crlfLog = [
     "## D1. Problem title one",
@@ -434,29 +556,50 @@ test("logs from earlier versions and logs with Windows line endings read correct
   ].join("\r\n");
   const crlf = await setup({ log: crlfLog });
   const crlfResult = await crlf.getPanel();
-  assert.deepEqual(crlfResult.finished, [{ title: "Problem title one", explained: true }]);
-  assert.deepEqual(crlfResult.skipped, ["Second title"]);
+  assert.deepEqual(crlfResult.trail, [
+    ROOT,
+    { title: "Problem title one", state: "explained" },
+    { title: "Second title", state: "skipped" },
+  ]);
 });
 
-test("skipped hides a current problem and moves it to finished; a finished problem run again stays listed", async () => {
+test("a skipped problem on the Trail moves to the end when it comes back; a finished one run again keeps its place as current", async () => {
   const skippedLog = skipSection("D1", "Problem title one") + "\n" + skipSection("D2", "Second title");
   const skipped = await setup({ log: skippedLog });
-  assert.deepEqual((await skipped.getPanel()).skipped, ["Problem title one", "Second title"]);
+  assert.deepEqual((await skipped.getPanel()).trail, [
+    ROOT,
+    { title: "Problem title one", state: "skipped" },
+    { title: "Second title", state: "skipped" },
+  ]);
 
   const current = await setup({ log: skippedLog, messages: [cardMessage(BUILT_MS + 1000, "D1", 1)] });
   const currentResult = await current.getPanel();
   assert.equal(currentResult.problem?.title, "Problem title one");
-  assert.deepEqual(currentResult.skipped, ["Second title"]);
+  assert.deepEqual(currentResult.trail, [
+    ROOT,
+    { title: "Second title", state: "skipped" },
+    { title: "Problem title one", state: "current" },
+  ]);
 
   const finished = await setup({ log: skippedLog + "\n" + doneSection("D1", "Problem title one") });
   const finishedResult = await finished.getPanel();
-  assert.deepEqual(finishedResult.finished, [{ title: "Problem title one", explained: false }]);
-  assert.deepEqual(finishedResult.skipped, ["Second title"]);
+  assert.deepEqual(finishedResult.trail, [
+    ROOT,
+    { title: "Second title", state: "skipped" },
+    { title: "Problem title one", state: "finished" },
+  ]);
 
-  const rerun = await setup({ log: doneSection("D1", "Problem title one"), messages: [cardMessage(BUILT_MS + 1000, "D1", 1)] });
+  const rerun = await setup({
+    log: doneSection("D1", "Problem title one") + "\n" + doneSection("D2", "Second title"),
+    messages: [cardMessage(BUILT_MS + 1000, "D1", 1)],
+  });
   const rerunResult = await rerun.getPanel();
   assert.equal(rerunResult.problem?.title, "Problem title one");
-  assert.deepEqual(rerunResult.finished, [{ title: "Problem title one", explained: false }]);
+  assert.deepEqual(rerunResult.trail, [
+    ROOT,
+    { title: "Problem title one", state: "current" },
+    { title: "Second title", state: "finished" },
+  ]);
 });
 
 test("a map rebuilt after the repo was opened uses the later map build time", async () => {
@@ -466,7 +609,7 @@ test("a map rebuilt after the repo was opened uses the later map build time", as
     repoChangedAt: openedAt,
     messages: [cardMessage(openedMs + 1000, "D1", 1)],
   });
-  assert.deepEqual(await stale.getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  assert.deepEqual(await stale.getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] });
 
   const fresh = await setup({
     repoChangedAt: openedAt,
@@ -482,8 +625,7 @@ test("a first card with constraintsGiven 0 shows the problem and no constraints"
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: [],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [ROOT, { title: "Problem title one", state: "current" }],
   });
 });
 
@@ -501,8 +643,7 @@ test("pick cards make their problem current too", async () => {
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [ROOT, { title: "Problem title one", state: "current" }],
   });
 });
 
@@ -519,8 +660,7 @@ test("a skipped problem that comes back starts its constraints again", async () 
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [ROOT, { title: "Problem title one", state: "current" }],
   });
 });
 
@@ -555,13 +695,12 @@ test("malformed chat records skip that card and never throw", async () => {
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [ROOT, { title: "Problem title one", state: "current" }],
   });
 
   for (const record of [null, { messages: "not an array" }, 42]) {
     const bad = await setup({ record });
-    assert.deepEqual(await bad.getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+    assert.deepEqual(await bad.getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] });
   }
 });
 
@@ -667,8 +806,7 @@ test("a closed or unanswered card is not an attempt", async () => {
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [ROOT, { title: "Problem title one", state: "current" }],
   });
 });
 
@@ -694,7 +832,7 @@ test("logging or skipping the current problem clears its attempts", async () => 
     const answer = answerResult(BUILT_MS + 2000, "rederive_ask_design", questionIdOf(card), answeredDetails({ design: "an attempt" }));
     const log = toolResult(BUILT_MS + 3000, toolName, { id: "D1", skipped: toolName === "rederive_skip_problem", nextProblemId: "D2" });
     const { getPanel } = await setup({ messages: [card, answer, log] });
-    assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] }, toolName);
+    assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] }, toolName);
   }
 });
 
@@ -997,19 +1135,22 @@ test("the result never contains hidden map text, only allowed fields", async () 
   const log = doneSection("D1", "Problem title one", ["how: explained to them, not derived"]) + "\n" + skipSection("D2", "Second title");
   const { getPanel } = await setup({ messages: [visibleCard, visibleAnswer, hiddenGradeCard, hiddenGradeAnswer], log });
   const result = await getPanel();
-  assert.deepEqual(Object.keys(result).sort(), ["attempts", "constraints", "finished", "problem", "repoName", "skipped"]);
+  assert.deepEqual(Object.keys(result).sort(), ["attempts", "constraints", "problem", "repoName", "trail"]);
   assert.deepEqual(Object.keys(result.problem).sort(), ["text", "title"]);
   assert.equal(result.repoName, map.repoName);
   assert.deepEqual(result.problem, { title: map.decisions[0]!.title, text: map.decisions[0]!.scene });
   assert.deepEqual(result.constraints, [map.decisions[0]!.constraints[0]!.text]);
-  assert.deepEqual(result.finished, [{ title: map.decisions[0]!.title, explained: true }]);
-  assert.deepEqual(result.skipped, [map.decisions[1]!.title]);
+  assert.deepEqual(result.trail, [
+    { title: map.rootTitle, state: "root" },
+    { title: map.decisions[0]!.title, state: "current" },
+    { title: map.decisions[1]!.title, state: "skipped" },
+  ]);
   assert.equal(result.attempts.length, 2);
   for (const attempt of result.attempts) {
     assert.deepEqual(Object.keys(attempt).sort(), ["grade", "id", "letter", "text"]);
     assert.deepEqual(Object.keys(attempt.grade).sort(), ["badge", "detail", "tone"]);
   }
-  for (const entry of result.finished) assert.deepEqual(Object.keys(entry).sort(), ["explained", "title"]);
+  for (const entry of result.trail) assert.deepEqual(Object.keys(entry).sort(), ["state", "title"]);
   assert.equal(result.attempts[0].id, hiddenGradeId);
   assert.equal(result.attempts[0].grade.detail, null);
   assert.equal(result.attempts[1].id, visibleId);
@@ -1051,18 +1192,21 @@ test("the result never contains hidden map text, only allowed fields", async () 
   for (const id of map.decisions.map((d) => d.id)) {
     assert.equal(text.includes(id), false, `result leaked problem id ${id}`);
   }
-  for (const fieldName of ["rootProblem", "decision", "options", "evidence", "files", "given", "breaks", "scene", "question", "thinking", "readingThinking", "grading", "gradedBy", "notes", "todo", "remaining", "count", "total", "problemId", "state"]) {
+  for (const fieldName of ["rootProblem", "rootTitle", "decision", "options", "evidence", "files", "given", "breaks", "scene", "question", "thinking", "readingThinking", "grading", "gradedBy", "notes", "todo", "remaining", "count", "total", "problemId"]) {
     assert.equal(text.includes(fieldName), false, `result leaked ${fieldName}`);
   }
 });
 
 test("an older map without Scene fields loads and shows the current problem text", async () => {
   const old = hiddenMap();
+  Reflect.deleteProperty(old, "rootTitle");
   for (const d of old.decisions) {
     Reflect.deleteProperty(d, "scene");
     Reflect.deleteProperty(d, "question");
   }
   const { getPanel } = await setup({ map: old, messages: [cardMessage(BUILT_MS + 1000, "D1", 1)] });
-  assert.equal((await getPanel()).problem?.title, "Problem title one");
-  assert.equal((await getPanel()).problem?.text, "Problem text one");
+  const result = await getPanel();
+  assert.equal(result.problem?.title, "Problem title one");
+  assert.equal(result.problem?.text, "Problem text one");
+  assert.deepEqual(result.trail, [{ title: "The root problem", state: "root" }, { title: "Problem title one", state: "current" }]);
 });

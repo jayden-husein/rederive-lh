@@ -250,6 +250,7 @@ export class MapStore {
       builtFrom: input.builtFrom,
       builtAt: finishedAt(task),
       taskId: task.id,
+      rootTitle: task.result.rootTitle,
       rootProblem: task.result.rootProblem,
       decisions: task.result.decisions,
     };

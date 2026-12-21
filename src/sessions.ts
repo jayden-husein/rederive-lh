@@ -166,8 +166,8 @@ export class SessionStore {
   }
 
   /**
-   * The top-bar action: switch to rederive and mark a restart. The restart reaches the
-   * agent only as the note in front of the learner's next message (see `pendingStart`).
+   * The "Rederive this repo" action: switch to rederive and mark a restart. The restart
+   * reaches the agent only as the note in front of the learner's next message (see `pendingStart`).
    */
   async requestStart(chatId: string): Promise<void> {
     await this.mutate((data) => {

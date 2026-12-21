@@ -114,7 +114,7 @@ test("backend registers the worker, tools, instructions and frontend operations"
   assert.equal(cleanups.length, 0, "no daily timer is registered");
   assert.deepEqual(intervals, [], "activation registers no interval timer");
   assert.deepEqual(await handlers.get("get-log")!({ chatId: "c" }), { repoName: null, path: null, text: "", archived: [] });
-  assert.deepEqual(await handlers.get("get-panel")!({ chatId: "c" }), { repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  assert.deepEqual(await handlers.get("get-panel")!({ chatId: "c" }), { repoName: null, problem: null, constraints: [], attempts: [], trail: [] });
   assert.equal(await handlers.get("pending-start")!({ chatId: "c" }), null);
   await assert.rejects(Promise.resolve(handlers.get("clear-start")!({ chatId: "c" })), /stamp is required/);
 
@@ -176,7 +176,7 @@ function fakeElement(): any {
   };
 }
 
-test("frontend registers the tool cards, settings page and the top-bar actions", async () => {
+test("frontend registers the tool cards, settings page and actions", async () => {
   const frontend = await import(pathToFileURL(join(dist, "main.js")).href);
   const renderers: string[] = [];
   const actions: { id: string; shortcut?: { defaultBinding?: string } }[] = [];
@@ -231,7 +231,6 @@ test("frontend registers the tool cards, settings page and the top-bar actions",
     ["rederive-panel", undefined],
   ]);
   assert.deepEqual(placements.map((p) => [p.actionId, p.location, p.sessions]), [
-    ["rederive-repo", "top-bar", ["teaching"]],
     ["rederive-panel", "top-bar", ["teaching"]],
   ]);
   assert.deepEqual(sidePanels.map((p) => [p.id, p.title]), [["rederive-panel", "Rederive panel"]]);

@@ -1,7 +1,7 @@
 // Works out the panel's current problem, the constraints given so far, the learner's
-// attempts and the course's finished and skipped lists from the saved chat, the course
-// and the session's repo-change time. The chat record is untrusted input: an unexpected
-// or missing field skips that card, never throws.
+// attempts and the Trail from the saved chat, the course and the session's repo-change
+// time. The chat record is untrusted input: an unexpected or missing field skips that
+// card, never throws.
 import {
   DESIGN_QUESTION,
   PICK_QUESTION,
@@ -11,9 +11,10 @@ import {
   type Confidence,
 } from "./design-card.ts";
 import type { ReadyCourse } from "./map-store.ts";
-import { emptyPanel, TOOL_NAMES, type PanelAttempt, type PanelView } from "./names.ts";
+import { emptyPanel, TOOL_NAMES, type PanelAttempt, type PanelView, type TrailEntry } from "./names.ts";
 
 const PLUGIN_ID = "rederive-lh";
+const ROOT_TITLE_FALLBACK = "The root problem";
 
 interface Card {
   typeId: string;
@@ -97,10 +98,6 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
   const { map, progress } = course;
   const cutoff = cutoffMs(map.builtAt, repoChangedAt);
   const decisions = new Map(map.decisions.map((decision) => [decision.id, decision]));
-  const finished = [...progress.done].flatMap((id) => {
-    const decision = decisions.get(id);
-    return decision ? [{ title: decision.title, explained: progress.explained.has(id) }] : [];
-  });
   const chat = asRecord(record);
   const messages = chat && Array.isArray(chat.messages) ? chat.messages : [];
   let currentId: string | null = null;
@@ -164,13 +161,27 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
     }
   }
 
-  const skipped = progress.skipped.flatMap((id) => {
-    if (id === currentId) return [];
-    const decision = decisions.get(id);
-    return decision ? [decision.title] : [];
-  });
+  const trailProblems: TrailEntry[] = [];
+  for (const id of progress.order) {
+    const logged = decisions.get(id);
+    if (!logged) continue;
+    if (!progress.done.has(id)) {
+      if (id !== currentId) trailProblems.push({ title: logged.title, state: "skipped" });
+    } else {
+      trailProblems.push({
+        title: logged.title,
+        state: id === currentId ? "current" : progress.explained.has(id) ? "explained" : "finished",
+      });
+    }
+  }
+  if (currentId !== null && !progress.done.has(currentId)) {
+    trailProblems.push({ title: decisions.get(currentId)!.title, state: "current" });
+  }
+  const trail: TrailEntry[] = trailProblems.length === 0
+    ? []
+    : [{ title: map.rootTitle ?? ROOT_TITLE_FALLBACK, state: "root" }, ...trailProblems];
 
-  if (currentId === null) return { ...emptyPanel(repoName), finished, skipped };
+  if (currentId === null) return { ...emptyPanel(repoName), trail };
   const decision = decisions.get(currentId)!;
   const count = Math.min(constraintsUsed, decision.constraints.length);
   const constraints = decision.constraints.slice(0, count).map((constraint) => constraint.text);
@@ -193,7 +204,6 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
     problem: { title: decision.title, text: decision.scene || decision.problem },
     constraints,
     attempts,
-    finished,
-    skipped,
+    trail,
   };
 }

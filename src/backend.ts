@@ -172,8 +172,8 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
     return saved;
   });
 
-  // Top-bar action: open the repo, switch this chat to rederive and flag a restart. The
-  // frontend puts a note in front of the next message; rederive_status also reports it.
+  // Start action (panel button or shortcut): open the repo, switch this chat to rederive
+  // and flag a restart. The frontend puts a note in front of the next message.
   // Closing the dialog while the repo opens cancels it, a running clone included.
   const opening = new Map<string, AbortController>();
   ctx.handle(OPERATIONS.startRederive, async (input): Promise<StartRederiveResult> => {
@@ -220,8 +220,8 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
     return { repoName: repo.name, ...(await maps.logView(repo.id)) };
   });
 
-  // The side panel: the current problem, constraints, attempts and finished/skipped lists.
-  // Building maps and repos without a ready map show no problem or lists; the result is built field by field.
+  // The side panel: the current problem, constraints, attempts and the Trail.
+  // Building maps and repos without a ready map show no problem or Trail; the result is built field by field.
   ctx.handle(OPERATIONS.getPanel, async (input): Promise<PanelView> => {
     const chatId = parseChatId(input);
     const state = await store.getChat(chatId);

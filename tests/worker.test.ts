@@ -5,7 +5,7 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import { pathToFileURL } from "node:url";
 import { cloneOrPull } from "../src/repo.ts";
-import { buildMapPrompt, createBuildMapWorker, createWorkerTools, MAX_FILE_CHARS } from "../src/worker.ts";
+import { buildMapPrompt, createBuildMapWorker, createWorkerTools, MAX_FILE_CHARS, WORKER_INSTRUCTIONS } from "../src/worker.ts";
 import { makeGitRepo, removeDir, sampleMapResult, tempDir } from "./helpers.ts";
 
 let workspace: string;
@@ -114,6 +114,11 @@ test("git_diff fetches a file version the clone left out only in a clone the plu
   const pulled = await cloneOrPull(pathToFileURL(repo).href, join(workspace, "data"), undefined, { allowFileTransport: true });
   assert.equal(pulled.action, "pulled");
   assert.match(readFileSync(join(path, "index", "new.c"), "utf8"), /^int fresh;/);
+});
+
+test("the worker instructions ask for a short root title that gives away no design", () => {
+  assert.match(WORKER_INSTRUCTIONS, /rootTitle[^\n]*short title for the root problem/i);
+  assert.match(WORKER_INSTRUCTIONS, /rootTitle[^\n]*no solution terms/i);
 });
 
 test("the worker definition validates results and the prompt fences repo text", async () => {

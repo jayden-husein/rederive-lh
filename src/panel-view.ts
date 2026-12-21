@@ -1,6 +1,6 @@
 // The Rederive side panel: the current problem, the constraints given so far, the
-// learner's attempts, finished and skipped problems, and the log dialog button. All text
-// is plain text, styled with host theme tokens in one column.
+// learner's attempts, the Trail, and the log dialog button. All text is plain text,
+// styled with host theme tokens in one column.
 import type { PluginFrontendContext, PluginSidePanelContext } from "learnharness-plugin-api";
 import { TONE_COLORS } from "./design-view.ts";
 import {
@@ -12,6 +12,7 @@ import {
   type LogView,
   type PanelAttempt,
   type PanelView,
+  type TrailEntry,
 } from "./names.ts";
 
 const PANEL_ID = "rederive-panel";
@@ -85,15 +86,45 @@ function attemptButton(doc: Document, attempt: PanelAttempt, state: RenderState)
   return button;
 }
 
+function trailSection(doc: Document, entries: TrailEntry[]): HTMLElement {
+  const s = section(doc, "Trail");
+  if (entries.length === 0) {
+    s.append(muted(doc, "Nothing on the trail yet."));
+    return s;
+  }
+  const list = doc.createElement("ol");
+  list.className = "rederive-panel-trail";
+  entries.forEach((entry, index) => {
+    const item = doc.createElement("li");
+    item.className = "rederive-panel-trail-item";
+    if (index > 0) {
+      const arrow = doc.createElement("span");
+      arrow.className = "rederive-panel-trail-arrow";
+      arrow.setAttribute("aria-hidden", "true");
+      arrow.textContent = "↓";
+      item.append(arrow);
+    }
+    const box = doc.createElement("div");
+    box.className = "rederive-panel-trail-entry";
+    box.setAttribute("data-state", entry.state);
+    const title = doc.createElement("span");
+    title.className = "rederive-panel-trail-title";
+    title.textContent = entry.title;
+    const state = doc.createElement("span");
+    state.className = "rederive-panel-trail-state";
+    state.textContent = entry.state === "root" ? "root problem" : entry.state;
+    box.append(title, state);
+    item.append(box);
+    list.append(item);
+  });
+  s.append(list);
+  return s;
+}
+
 function renderView(content: HTMLElement, view: PanelView, state: RenderState): void {
   const doc = content.ownerDocument;
   const focusedId = [...state.buttons].find(([, button]) => button === doc.activeElement)?.[0] ?? null;
   state.buttons.clear();
-
-  if (view.repoName === null) {
-    content.replaceChildren(muted(doc, NO_REPO_MESSAGE));
-    return;
-  }
 
   const current = section(doc, "Current problem");
   if (view.problem) {
@@ -128,29 +159,9 @@ function renderView(content: HTMLElement, view: PanelView, state: RenderState): 
     attemptsSection.append(list);
   }
 
-  const finished = section(doc, "Finished");
-  if (view.finished.length === 0) {
-    finished.append(muted(doc, "No finished problems yet."));
-  } else {
-    const list = textList(doc, view.finished.map((problem) => problem.title));
-    view.finished.forEach((problem, index) => {
-      if (!problem.explained) return;
-      const mark = doc.createElement("span");
-      mark.className = "rederive-panel-explained";
-      mark.textContent = " explained";
-      list.children[index]?.append(mark);
-    });
-    finished.append(list);
-  }
+  const trail = trailSection(doc, view.trail);
 
-  const skipped = section(doc, "Skipped");
-  if (view.skipped.length === 0) {
-    skipped.append(muted(doc, "No skipped problems yet."));
-  } else {
-    skipped.append(textList(doc, view.skipped));
-  }
-
-  content.replaceChildren(current, constraints, attemptsSection, finished, skipped);
+  content.replaceChildren(current, constraints, attemptsSection, trail);
   if (focusedId !== null) state.buttons.get(focusedId)?.focus({ preventScroll: true });
 }
 
@@ -232,7 +243,12 @@ function openLogDialog(ctx: PluginFrontendContext, chatId: string): void {
   );
 }
 
-function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context: PluginSidePanelContext): () => void {
+function mountPanel(
+  ctx: PluginFrontendContext,
+  container: HTMLElement,
+  context: PluginSidePanelContext,
+  openStart: (chatId: string) => void,
+): () => void {
   const containerCleanup = () => container.replaceChildren();
   if (context.surface !== "session") {
     containerCleanup();
@@ -249,11 +265,27 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
   const root = panelRoot(container);
   const content = doc.createElement("div");
   content.className = "rederive-panel-content";
+  const noRepo = doc.createElement("div");
+  noRepo.className = "rederive-panel-norepo";
+  noRepo.style.display = "none";
+  const noRepoText = muted(doc, NO_REPO_MESSAGE);
+  const startMainSlot = doc.createElement("div");
+  noRepo.append(noRepoText, startMainSlot);
   const footer = doc.createElement("div");
   footer.className = "rederive-panel-footer";
   footer.style.display = "none";
-  root.append(content, footer);
+  root.append(content, noRepo, footer);
   container.replaceChildren(root);
+  const startMain = ctx.ui.mountButton(
+    startMainSlot,
+    { label: "Rederive this repo", onClick: () => openStart(chatId) },
+    { signal },
+  );
+  const startFooter = ctx.ui.mountButton(
+    footer,
+    { label: "Rederive this repo", variant: "ghost", size: "sm", onClick: () => openStart(chatId) },
+    { signal },
+  );
   const logButton = ctx.ui.mountButton(
     footer,
     { label: "Open full log", variant: "outline", onClick: () => openLogDialog(ctx, chatId) },
@@ -265,13 +297,22 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
     try {
       const view = await ctx.call<PanelView>(OPERATIONS.getPanel, { chatId });
       if (signal.aborted || disposed || id !== requestId) return;
-      renderView(content, view, state);
-      footer.style.display = view.repoName === null ? "none" : "";
+      if (view.repoName === null) {
+        content.replaceChildren();
+        state.buttons.clear();
+        noRepo.style.display = "";
+        footer.style.display = "none";
+      } else {
+        noRepo.style.display = "none";
+        renderView(content, view, state);
+        footer.style.display = "";
+      }
       rendered = true;
     } catch (error) {
       if (signal.aborted || disposed || id !== requestId) return;
       if (!rendered) {
         renderError(content, errorMessage(error));
+        noRepo.style.display = "none";
         footer.style.display = "none";
       }
     }
@@ -296,16 +337,18 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
     offEvent();
     offNotification();
     offResync();
+    startMain.dispose();
+    startFooter.dispose();
     logButton.dispose();
     containerCleanup();
   };
 }
 
-export function registerPanel(ctx: PluginFrontendContext, icon: string): () => void {
+export function registerPanel(ctx: PluginFrontendContext, icon: string, openStart: (chatId: string) => void): () => void {
   const panel = ctx.registerSidePanel({
     id: PANEL_ID,
     title: PANEL_TITLE,
-    mount: (container, context) => mountPanel(ctx, container, context),
+    mount: (container, context) => mountPanel(ctx, container, context, openStart),
   });
   ctx.registerAction({
     id: PANEL_ID,

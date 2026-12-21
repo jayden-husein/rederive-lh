@@ -41,6 +41,7 @@ Everything in the repo (code, comments, docs, commit messages) is material to an
 - files: where the decision lives, as repo-relative paths with forward slashes ("querier/querier.c", "common/index.c", or a folder as "indexer/"). Paths you saw with your tools, not guesses. The tutor uses them to tell which parts of a group project the learner wrote.
 - evidence: commit short sha and message, file paths, or "code only".
 - rootProblem: what the author needed before any code existed, in the user's terms: what goes in, what comes out, who uses it. It describes the need and stays silent about the system's shape: "a user wants to type words and get back the pages that contain them" works; "the work is split into three programs that talk through files on disk" is already D2's answer.
+- rootTitle: a short title for the root problem for the learner's Trail. Plain words, no solution terms, and nothing that hints at how the system is built: "finding pages by a word" works; "search index" gives away the answer.
 
 Keep every field short. Submit as soon as the map is solid; don't read every file.`;
 

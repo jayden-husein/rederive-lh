@@ -23,7 +23,7 @@ export const PANEL_TITLE = "Rederive panel";
 export const PANEL_REFRESH_TOPIC = "panel-refresh";
 
 /** Shown in the panel and the log dialog when this chat has no repo open. */
-export const NO_REPO_MESSAGE = "No repo is open in this chat. Use “Rederive this repo” first.";
+export const NO_REPO_MESSAGE = "No repo is open in this chat.";
 
 /** The "Rederive this repo" button puts this, then the repo name and ".)", in front of the next message. */
 export const RESTART_NOTE_PREFIX = "(Rederive this repo: start fresh with";
@@ -46,7 +46,7 @@ export function errorMessage(error: unknown): string {
 export const DEFAULT_REPO_HAS_TOKEN =
   "The default repo's URL holds a password or token. Remove it: the default repo is shown to the model on every turn.";
 
-/** Longest repo path or URL accepted from settings or the top-bar action. */
+/** Longest repo path or URL accepted from settings or the start dialog. */
 export const MAX_SOURCE_CHARS = 1000;
 
 /** What the start-rederive operation returns to the action's dialog. */
@@ -96,6 +96,16 @@ export interface PanelAttempt {
   grade: GradeView;
 }
 
+/** Where a Trail entry sits: the root, the current Problem, or how a logged Problem ended. */
+export type TrailState = "root" | "current" | "finished" | "explained" | "skipped";
+
+/** One box on the Trail, showing only a short title and its state. */
+export interface TrailEntry {
+  /** Short title, or "The root problem" for a map built before root titles. */
+  title: string;
+  state: TrailState;
+}
+
 /** What the side panel shows of the current problem; only learner-visible text. */
 export interface PanelView {
   /** Null when this chat has no repo open. */
@@ -106,15 +116,17 @@ export interface PanelView {
   constraints: string[];
   /** The current problem's attempts, newest first. */
   attempts: PanelAttempt[];
-  /** Finished problems in the order they were logged, with explained marks. */
-  finished: { title: string; explained: boolean }[];
-  /** Skipped problems in the order they were skipped, excluding the current problem. */
-  skipped: string[];
+  /**
+   * The Trail: the root first when there is any Problem entry, then each finished or
+   * skipped Problem where its latest log entry puts it. The current Problem is last,
+   * unless it was already finished, when it keeps its place.
+   */
+  trail: TrailEntry[];
 }
 
 /** A panel with nothing to show for `repoName`. */
 export function emptyPanel(repoName: string | null): PanelView {
-  return { repoName, problem: null, constraints: [], attempts: [], finished: [], skipped: [] };
+  return { repoName, problem: null, constraints: [], attempts: [], trail: [] };
 }
 
 /** What the get-log operation returns to the log dialog. */

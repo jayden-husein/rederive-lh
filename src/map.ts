@@ -68,6 +68,7 @@ export const DecisionSchema = Type.Object(
 
 export const DecisionMapResultSchema = Type.Object(
   {
+    rootTitle: Text("A short title for the root problem, in plain words, with no solution terms or hints at the system's shape.", 120),
     rootProblem: Text("Why the project exists: what its author faced before any code was written."),
     decisions: Type.Array(DecisionSchema, { minItems: MIN_DECISIONS, maxItems: MAX_DECISIONS }),
   },
@@ -110,7 +111,11 @@ export function letteredOptions(d: Pick<Decision, "id" | "options">): { letter: 
 export function hasMarkedOptions(d: Decision): boolean {
   return d.options.some((o) => typeof o.real === "boolean");
 }
-export type DecisionMapResult = Omit<Static<typeof DecisionMapResultSchema>, "decisions"> & { decisions: Decision[] };
+/** A map result. Stored maps built before the Trail have no `rootTitle`. */
+export type DecisionMapResult = Omit<Static<typeof DecisionMapResultSchema>, "decisions" | "rootTitle"> & {
+  rootTitle?: string;
+  decisions: Decision[];
+};
 
 /** What we store in map.json: the worker's result plus where it came from. */
 export interface StoredMap extends DecisionMapResult {
@@ -196,6 +201,7 @@ export function renderMapMarkdown(map: StoredMap): string {
   const lines = [
     "# Decision map",
     `repo: ${map.repoName} | built from: ${map.builtFrom ?? "no git"} | date: ${map.builtAt.slice(0, 10)}`,
+    ...(map.rootTitle ? [`root title: ${map.rootTitle}`] : []),
     `root problem: ${map.rootProblem}`,
   ];
   for (const d of map.decisions) {

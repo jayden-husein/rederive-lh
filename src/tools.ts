@@ -91,7 +91,7 @@ function ownershipLine(o: Ownership): string {
 
 /**
  * Open `sourceText` (path or URL) as `chatId`'s repo. Shared by the open_repo tool and
- * the top-bar action, so both validate, clone and record the same way.
+ * the start action, so both validate, clone and record the same way.
  */
 export async function openRepoForChat(
   deps: Pick<ToolDeps, "store" | "dataDirectory" | "maps">,
@@ -250,8 +250,8 @@ const STATE_MARKS: Record<ProblemState, string> = { done: "[done]", skipped: "[s
 
 /**
  * The chat's saved mode and repo, read synchronously when the turn's tools are built. It
- * reaches the agent even when the learner used the top-bar action, which posts no chat
- * message. A restart from that action reaches it only as the note in front of the
+ * reaches the agent even when the learner used the "Rederive this repo" action, which posts
+ * no chat message. A restart from that action reaches it only as the note in front of the
  * learner's next message (registerRestartNote in main.ts).
  */
 export function savedStateLine(deps: Pick<ToolDeps, "store">, context: PluginToolContext): string {

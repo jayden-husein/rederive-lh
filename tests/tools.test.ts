@@ -297,7 +297,7 @@ test("the teacher's status description carries the rules for the chat's mode; th
   assert.doesNotMatch(describe("chat-rules", "teacher"), /###/);
 });
 
-test("the top-bar action's restart stays out of the tools: only the message note carries it", async () => {
+test("the start action's restart stays out of the tools: only the message note carries it", async () => {
   const describe = () => createTools(deps, { chatId: "chat-a", agent: "teacher" }).find((tool) => tool.name === "rederive_status")!.description;
   await deps.store.setMode("chat-a", "rederive");
   const before = describe();
@@ -318,7 +318,7 @@ test("status's description carries the chat's saved mode and repo, read synchron
     createTools({ ...deps, store: fresh }, { chatId, agent: "teacher" }).find((tool) => tool.name === "rederive_status")!.description;
   assert.match(describe("c"), /Saved state for this chat at the start of this turn: mode not set, repo none\./);
 
-  // As the top-bar action does it: open a repo and set the mode with no tool call.
+  // As the start action does it: open a repo and set the mode with no tool call.
   await openRepoForChat({ ...deps, store: fresh }, "c", repo, activation.signal);
   await fresh.setMode("c", "rederive");
   assert.match(describe("c"), /mode rederive, repo "tiny-search"\./);
