@@ -63,7 +63,7 @@ say "If the settings page says Installed manually…" to everyone.
 
 **Want:** a list of the files and folders attached to the unsent message.
 
-**Now:** the view has only `composer.text`, so we look for a path in the text.
+**Now:** the view has only `composer.text`, with no attachment list. The start dialog opens empty instead.
 
 ## 7. Cancel a `ctx.call`
 

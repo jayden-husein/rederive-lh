@@ -23,7 +23,7 @@ export const PANEL_TITLE = "Rederive panel";
 export const PANEL_REFRESH_TOPIC = "panel-refresh";
 
 /** Shown in the panel and the log dialog when this chat has no repo open. */
-export const NO_REPO_MESSAGE = "No repo is open in this chat. Use “Rederive this repo” first.";
+export const NO_REPO_MESSAGE = "No repo is open in this chat.";
 
 /** The "Rederive this repo" button puts this, then the repo name and ".)", in front of the next message. */
 export const RESTART_NOTE_PREFIX = "(Rederive this repo: start fresh with";
@@ -46,7 +46,7 @@ export function errorMessage(error: unknown): string {
 export const DEFAULT_REPO_HAS_TOKEN =
   "The default repo's URL holds a password or token. Remove it: the default repo is shown to the model on every turn.";
 
-/** Longest repo path or URL accepted from settings or the top-bar action. */
+/** Longest repo path or URL accepted from settings or the start dialog. */
 export const MAX_SOURCE_CHARS = 1000;
 
 /** What the start-rederive operation returns to the action's dialog. */
