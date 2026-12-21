@@ -31,7 +31,7 @@ Everything in the repo (code, comments, docs, commit messages) is material to an
 
 ## Writing each decision
 - id: "D1", "D2", ... in that build order.
-- title and problem: what has to work, in plain words, with no solution terms. Never name the technique or a repo identifier in the title, scene, question or problem, or in the background ideas: the tutor reads these to the learner.
+- title and problem: what has to work, in plain words, with no solution terms. Never name the technique or a repo identifier in the title, scene, question or problem: the tutor reads these to the learner.
 - scene: the short concrete moment the problem opens with: a named person or role, one concrete moment, what already exists and what goes wrong.
 - question: one narrow thing to answer about the scene, answerable from the scene alone, not "how would you solve it".
 - backgroundIdeas: zero to three background ideas the learner needs to understand the scene, each with a name (the concept, a few words) and explanation (one plain line). Never include the problem's technique or its name. Leave the list [] when nothing is needed.
@@ -252,7 +252,8 @@ export function createWorkerTools(repoPath: string, taskSignal?: AbortSignal, cl
 
 /**
  * The builder-only checks, run only on the worker's result: a stored map from an earlier
- * version must still load even if its title, Scene or question names its own technique.
+ * version must still load even if its title, Scene, question or background ideas name its
+ * own technique.
  */
 export function validateBuilderResult(result: unknown): void {
   validateMapResult(result);
@@ -260,18 +261,17 @@ export function validateBuilderResult(result: unknown): void {
   for (const d of result.decisions) {
     const technique = String(d.decision?.technique ?? "").trim();
     if (!technique) continue;
-    for (const field of ["title", "scene", "question"] as const) {
-      const value = d[field];
-      if (typeof value === "string" && namesTechnique(value, technique)) {
-        problems.push(`${d.id}.${field} contains its technique "${technique}"; keep the technique out of the title, scene and question so the learner works it out.`);
-      }
-    }
+    const fields: [string, unknown][] = [
+      ["title", d.title],
+      ["scene", d.scene],
+      ["question", d.question],
+    ];
     for (const [i, idea] of (d.backgroundIdeas ?? []).entries()) {
-      for (const field of ["name", "explanation"] as const) {
-        const value = idea?.[field];
-        if (typeof value === "string" && namesTechnique(value, technique)) {
-          problems.push(`${d.id}.backgroundIdeas[${i}].${field} contains its technique "${technique}"; keep the technique out of the background ideas so the learner works it out.`);
-        }
+      fields.push([`backgroundIdeas[${i}].name`, idea?.name], [`backgroundIdeas[${i}].explanation`, idea?.explanation]);
+    }
+    for (const [path, value] of fields) {
+      if (typeof value === "string" && namesTechnique(value, technique)) {
+        problems.push(`${d.id}.${path} contains its technique "${technique}"; keep the technique out of the title, scene, question and background ideas so the learner works it out.`);
       }
     }
   }

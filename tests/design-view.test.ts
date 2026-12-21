@@ -321,6 +321,9 @@ test("both cards load Good to know from the backend, show it closed as plain tex
     );
     const button = ideaButton(editor.container);
     assert.ok(button, "Good to know has a toggle button");
+    const chevron = button.findAll("span").find((s) => s.className === "rederive-good-to-know-chevron");
+    assert.ok(chevron, "the toggle has a chevron");
+    assert.equal(chevron.getAttribute("aria-hidden"), "true");
     const list = editor.container.findAll("ul").find((u) => u.getAttribute("id") === button.getAttribute("aria-controls"));
     assert.ok(list, "the toggle points at the ideas list");
     assert.equal(button.getAttribute("aria-expanded"), "false");
@@ -339,11 +342,58 @@ test("both cards load Good to know from the backend, show it closed as plain tex
     button.fire("click");
     assert.equal(button.getAttribute("aria-expanded"), "false");
 
-    assert.equal(editor.press("Enter", button), true);
+    button.focus();
+    assert.equal(editor.handle.handleKeyDown!("Enter"), "handled");
+    assert.equal(button.getAttribute("aria-expanded"), "true");
+    assert.equal(editor.handle.handleKeyDown!("Enter"), "handled");
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+    assert.equal(editor.press(" ", button), true);
     assert.equal(button.getAttribute("aria-expanded"), "true");
     assert.equal(editor.press(" ", button), true);
     assert.equal(button.getAttribute("aria-expanded"), "false");
   }
+});
+
+test("handleKeyDown Enter is handled on the toggle, passes elsewhere, and publishes nothing", async () => {
+  for (const card of [undefined, OPTIONS]) {
+    const editor = mountEditor(2, card, { ideas: async () => IDEA_REPLY });
+    await settle();
+    const button = ideaButton(editor.container)!;
+    if (card) {
+      editor.pick(0);
+      editor.radios[1]!.focus();
+      assert.equal(editor.handle.handleKeyDown!("Enter"), "pass");
+    } else {
+      editor.type("a draft");
+      editor.box.focus();
+      assert.equal(editor.handle.handleKeyDown!("Enter"), "pass");
+    }
+    const before = editor.states.length;
+    const last = editor.states.at(-1);
+    button.focus();
+    assert.equal(editor.handle.handleKeyDown!("Enter"), "handled");
+    assert.equal(button.getAttribute("aria-expanded"), "true");
+    assert.equal(editor.handle.handleKeyDown!("Enter"), "handled");
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+    assert.equal(editor.states.length, before);
+    assert.deepEqual(editor.states.at(-1), last);
+  }
+});
+
+test("a draft typed before the ideas arrive is kept", async () => {
+  let resolveIdeas!: (value: unknown) => void;
+  const pending = new Promise<unknown>((resolve) => {
+    resolveIdeas = resolve;
+  });
+  const editor = mountEditor(2, undefined, { ideas: () => pending });
+  editor.type("a draft in progress");
+  const before = editor.states.length;
+  resolveIdeas(IDEA_REPLY);
+  await settle();
+  assert.ok(ideaButton(editor.container), "the section appears once the ideas arrive");
+  assert.equal(editor.box.value, "a draft in progress");
+  assert.equal(editor.states.length, before);
+  assert.deepEqual(editor.states.at(-1), { status: "ready", value: { design: "a draft in progress", confidence: 50 } });
 });
 
 test("Good to know is left out when there are no ideas or loading fails, and the card still works", async () => {

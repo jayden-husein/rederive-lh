@@ -83,17 +83,9 @@ interface GoodToKnow {
   /** Move focus to the toggle; false when the section isn't shown. */
   focus(): boolean;
   owns(target: EventTarget | null): boolean;
+  /** Toggle on Enter when the toggle has focus; true when handled. */
+  enter(): boolean;
   dispose(): void;
-}
-
-function readBackgroundIdeas(value: unknown): BackgroundIdea[] {
-  if (!Array.isArray(value)) return [];
-  return value
-    .filter((item): item is BackgroundIdea =>
-      typeof item === "object" && item !== null
-      && typeof (item as BackgroundIdea).name === "string" && (item as BackgroundIdea).name.trim() !== ""
-      && typeof (item as BackgroundIdea).explanation === "string" && (item as BackgroundIdea).explanation.trim() !== "")
-    .slice(0, 3);
 }
 
 /**
@@ -107,26 +99,23 @@ function mountGoodToKnow(ctx: PluginFrontendContext, root: HTMLElement, props: P
   let disposed = false;
   let section: HTMLElement | null = null;
   let button: HTMLButtonElement | null = null;
-  const onAbort = () => {
-    disposed = true;
-  };
-  props.signal.addEventListener("abort", onAbort, { once: true });
+  let flip: (() => void) | null = null;
   const dispose = () => {
     disposed = true;
-    props.signal.removeEventListener("abort", onAbort);
     section?.remove();
     section = null;
     button = null;
+    flip = null;
   };
   if (props.signal.aborted || !problemId) {
     dispose();
-    return { focus: () => false, owns: () => false, dispose };
+    return { focus: () => false, owns: () => false, enter: () => false, dispose };
   }
   void ctx
     .call<unknown>(OPERATIONS.getBackgroundIdeas, { chatId: props.chatId, problemId })
     .then((reply) => {
       if (disposed || props.signal.aborted) return;
-      const ideas = readBackgroundIdeas(reply);
+      const ideas = Array.isArray(reply) ? (reply as BackgroundIdea[]) : [];
       if (ideas.length === 0) return;
       const doc = root.ownerDocument;
       const wrapper = doc.createElement("div");
@@ -135,6 +124,11 @@ function mountGoodToKnow(ctx: PluginFrontendContext, root: HTMLElement, props: P
       toggle.type = "button";
       toggle.className = "rederive-good-to-know-toggle";
       toggle.textContent = "Good to know";
+      const chevron = doc.createElement("span");
+      chevron.className = "rederive-good-to-know-chevron";
+      chevron.setAttribute("aria-hidden", "true");
+      chevron.textContent = "▸";
+      toggle.append(chevron);
       const listId = `rederive-good-to-know-${props.questionId}-${++mountCount}`;
       toggle.setAttribute("aria-expanded", "false");
       toggle.setAttribute("aria-controls", listId);
@@ -149,7 +143,6 @@ function mountGoodToKnow(ctx: PluginFrontendContext, root: HTMLElement, props: P
         name.className = "rederive-good-to-know-name";
         name.textContent = idea.name;
         const explanation = doc.createElement("span");
-        explanation.className = "rederive-good-to-know-line";
         explanation.textContent = `: ${idea.explanation}`;
         item.append(name, explanation);
         list.append(item);
@@ -159,9 +152,11 @@ function mountGoodToKnow(ctx: PluginFrontendContext, root: HTMLElement, props: P
         toggle.setAttribute("aria-expanded", open ? "true" : "false");
         list.style.display = open ? "" : "none";
       };
+      flip = toggleOpen;
       toggle.addEventListener("click", toggleOpen);
+      // Enter comes through handleKeyDown before the host's capture listener; this handles Space.
       toggle.addEventListener("keydown", (event: KeyboardEvent) => {
-        if (event.key !== "Enter" && event.key !== " ") return;
+        if (event.key !== " ") return;
         event.preventDefault();
         event.stopPropagation();
         toggleOpen();
@@ -181,6 +176,11 @@ function mountGoodToKnow(ctx: PluginFrontendContext, root: HTMLElement, props: P
       return true;
     },
     owns: (target) => !disposed && button !== null && target === button,
+    enter: () => {
+      if (disposed || !button || root.ownerDocument.activeElement !== button) return false;
+      flip?.();
+      return flip !== null;
+    },
     dispose,
   };
 }
@@ -350,7 +350,11 @@ function mountChoiceEditor(ctx: PluginFrontendContext, container: HTMLElement, p
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
     focus: () => (inputs.find((i) => i.checked) ?? inputs[0])?.focus(),
-    handleKeyDown: (key) => (key === "Tab" ? tabForward(picker, goodToKnow, root) : "pass"),
+    handleKeyDown: (key) => {
+      if (key === "Tab") return tabForward(picker, goodToKnow, root);
+      if (key === "Enter") return goodToKnow.enter() ? "handled" : "pass";
+      return "pass";
+    },
     dispose: () => {
       disposed = true;
       stopArrows();
@@ -392,7 +396,11 @@ function mountDesignEditor(ctx: PluginFrontendContext, container: HTMLElement, p
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
     focus: () => box.focus(),
-    handleKeyDown: (key) => (key === "Tab" ? tabForward(picker, goodToKnow, root) : "pass"),
+    handleKeyDown: (key) => {
+      if (key === "Tab") return tabForward(picker, goodToKnow, root);
+      if (key === "Enter") return goodToKnow.enter() ? "handled" : "pass";
+      return "pass";
+    },
     appendTranscript: (text) => {
       if (disposed || !active) return;
       appendSpeech(box, text);

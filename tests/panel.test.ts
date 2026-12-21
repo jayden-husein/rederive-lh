@@ -286,6 +286,28 @@ test("background ideas are empty with no repo, no map, or a build in progress", 
   assert.deepEqual((await building.call(OPERATIONS.getBackgroundIdeas, input)) as unknown, []);
 });
 
+test("blank or malformed background ideas in a stored map are left out", async () => {
+  const map = hiddenMap();
+  Reflect.set(map.decisions[0]!, "backgroundIdeas", [
+    { name: "", explanation: "Blank name." },
+    { name: "   ", explanation: "Blank name." },
+    { name: "Keep", explanation: "   " },
+    null,
+    { name: 42, explanation: "Wrong type." },
+    "not an object",
+    { name: "First", explanation: "First valid line." },
+    { name: "Second", explanation: "Second valid line." },
+    { name: "Third", explanation: "Third valid line." },
+    { name: "Fourth", explanation: "Over the limit." },
+  ]);
+  const { call } = await setup({ map });
+  assert.deepEqual(await call(OPERATIONS.getBackgroundIdeas, { chatId: "c1", problemId: "D1" }), [
+    { name: "First", explanation: "First valid line." },
+    { name: "Second", explanation: "Second valid line." },
+    { name: "Third", explanation: "Third valid line." },
+  ]);
+});
+
 test("a posed card makes its problem current, whether answered or not, and loading it does not", async () => {
   const loaded = await setup({
     messages: [toolResult(BUILT_MS + 1000, "rederive_next_problem", { id: "D1", state: "loaded", revisit: false })],

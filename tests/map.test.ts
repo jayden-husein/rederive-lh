@@ -42,6 +42,7 @@ test("map.md follows rederive's layout", () => {
     /## D1\. Problem 1\n- Problem: .*\n- Scene: Scene 1: someone opens the page and waits\.\n- Question: Question 1: what should happen first\?\n- Given: .*\n- Constraints, in order:\n {2}1\. Constraint 1 -> breaks: the naive design\n- Decision: technique 1: /,
   );
   assert.match(md, /- Good to know:\n {2}- Idea 1: One line for idea 1\.\n- Files: index\.c\n/);
+  assert.match(md, /- Evidence: code only\n$/);
 });
 
 test("the worker must give a Scene and opening question, but maps built before them still load", () => {

@@ -64,6 +64,8 @@
 }
 .rederive-card .rederive-good-to-know-toggle:hover { color: var(--foreground, inherit); }
 .rederive-card .rederive-good-to-know-toggle:focus-visible { outline: 1px solid var(--ring, var(--muted-foreground, #888)); outline-offset: 2px; }
+.rederive-card .rederive-good-to-know-chevron { display: inline-block; margin-left: 0.35rem; transition: transform 0.15s ease; }
+.rederive-card .rederive-good-to-know-toggle[aria-expanded="true"] .rederive-good-to-know-chevron { transform: rotate(90deg); }
 .rederive-card .rederive-good-to-know-list { list-style: none; display: flex; flex-direction: column; gap: 0.25rem; margin: 0; padding: 0; min-width: 0; }
 .rederive-card .rederive-good-to-know-idea { min-width: 0; overflow-wrap: anywhere; }
 .rederive-card .rederive-good-to-know-name { font-weight: 600; }
