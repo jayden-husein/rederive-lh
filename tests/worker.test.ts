@@ -141,6 +141,13 @@ test("the worker definition validates results and the prompt fences repo text", 
   const ideaNameLeak = sampleMapResult(5);
   ideaNameLeak.decisions[0]!.backgroundIdeas = [{ name: "Technique 1 idea", explanation: "A safe line." }];
   await assert.rejects(async () => worker.validateResult!(ideaNameLeak, ctx), /D1\.backgroundIdeas\[0\]\.name contains its technique "technique 1"/);
+  // An idea that is one piece of the technique gives that piece away.
+  const partLeak = sampleMapResult(5);
+  partLeak.decisions[2]!.decision.technique = "Atomic job claim with an expiring lease";
+  partLeak.decisions[2]!.backgroundIdeas = [{ name: "Leases", explanation: "A safe line." }];
+  await assert.rejects(async () => worker.validateResult!(partLeak, ctx), /D3\.backgroundIdeas\[0\]\.name "Leases" is part of its technique/);
+  partLeak.decisions[2]!.backgroundIdeas = [{ name: "Worker process", explanation: "A program that runs on its own." }];
+  await assert.doesNotReject(async () => worker.validateResult!(partLeak, ctx));
   const ideaLineLeak = sampleMapResult(5);
   ideaLineLeak.decisions[2]!.backgroundIdeas = [{ name: "A concept", explanation: "Would TECHNIQUE 3 help here?" }];
   await assert.rejects(async () => worker.validateResult!(ideaLineLeak, ctx), /D3\.backgroundIdeas\[0\]\.explanation contains its technique "technique 3"/);
