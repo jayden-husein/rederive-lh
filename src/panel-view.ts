@@ -3,6 +3,7 @@
 // is plain text, styled with host theme tokens in one column.
 import type { PluginFrontendContext, PluginSidePanelContext } from "learnharness-plugin-api";
 import { TONE_COLORS } from "./design-view.ts";
+import { mountProto } from "./proto.ts";
 import {
   errorMessage,
   NO_REPO_MESSAGE,
@@ -254,6 +255,7 @@ function mountPanel(ctx: PluginFrontendContext, container: HTMLElement, context:
   footer.style.display = "none";
   root.append(content, footer);
   container.replaceChildren(root);
+  mountProto(ctx, root, signal);
   const logButton = ctx.ui.mountButton(
     footer,
     { label: "Open full log", variant: "outline", onClick: () => openLogDialog(ctx, chatId) },

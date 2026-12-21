@@ -28,6 +28,7 @@ import {
   type GradeView,
 } from "./design-card.ts";
 import { OPERATIONS } from "./names.ts";
+import { track } from "./proto.ts";
 
 type Ui = PluginFrontendContext["ui"];
 
@@ -298,11 +299,13 @@ function mountDesignEditor(ui: Ui, container: HTMLElement, props: PluginQuestion
 
 export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () => void): void {
   // The docs do not promise that handle.dispose() aborts the mount signal, so track it around the handle.
-  const openPanelAfterMount = (handle: PluginQuestionEditorHandle, props: PluginQuestionEditorProps): PluginQuestionEditorHandle => {
+  const openPanelAfterMount = (root: HTMLElement, handle: PluginQuestionEditorHandle, props: PluginQuestionEditorProps): PluginQuestionEditorHandle => {
     let disposed = false;
+    const untrack = track(root, props.questionId, "editor");
     const dispose = handle.dispose;
     handle.dispose = () => {
       disposed = true;
+      untrack();
       dispose();
     };
     void claimPanelOpening(ctx, openPanel, props, () => disposed);
@@ -312,6 +315,7 @@ export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () =>
   const mountAnswered: NonNullable<PluginQuestionRenderer["mountAnswered"]> = (container, props) => {
     if (props.signal.aborted) return;
     const root = cardRoot(container);
+    const untrack = track(root, props.questionId, "answered");
     const answer = mountMarkdown(ctx.ui, root, answerText(props.input.payload as unknown as DesignPayload, props.answer as unknown as DesignAnswer), props.signal);
 
     const view = gradeView(props.grading, readConfidence(props.answer));
@@ -326,6 +330,7 @@ export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () =>
       root.append(detail);
     }
     return () => {
+      untrack();
       badge.dispose();
       answer.dispose();
       badgeSlot.remove();
@@ -342,17 +347,17 @@ export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () =>
       const handle = payload.options?.length
         ? mountChoiceEditor(ctx.ui, container, payload, props)
         : mountDesignEditor(ctx.ui, container, props);
-      return openPanelAfterMount(handle, props);
+      return openPanelAfterMount(container.lastElementChild as HTMLElement, handle, props);
     },
     mountAnswered,
   });
   ctx.registerQuestionRenderer({
     id: PICK_QUESTION.typeId,
     supportedContractVersions: SHOWN_CONTRACT_VERSIONS,
-    mountAnswerEditor: (container, props) => openPanelAfterMount(
-      mountChoiceEditor(ctx.ui, container, props.input.payload as unknown as DesignPayload, props),
-      props,
-    ),
+    mountAnswerEditor: (container, props) => {
+      const handle = mountChoiceEditor(ctx.ui, container, props.input.payload as unknown as DesignPayload, props);
+      return openPanelAfterMount(container.lastElementChild as HTMLElement, handle, props);
+    },
     mountAnswered,
   });
 }
