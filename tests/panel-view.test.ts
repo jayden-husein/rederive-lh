@@ -495,6 +495,24 @@ test("Partly holds keeps its shared badge color", async () => {
   assert.equal(badge.style.color, "var(--color-amber-500, #f59e0b)");
 });
 
+test("an Asked for help attempt is neutral and shows no answer text", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: null,
+    constraints: [],
+    attempts: [{ id: "help-1", text: "", letter: null, grade: { badge: "Asked for help", tone: "none", detail: null } }],
+    trail: [],
+  });
+  await settle();
+  const badge = container.findAll("span").find((s) => s.className === "rederive-panel-badge")!;
+  assert.equal(badge.textContent, "Asked for help");
+  assert.equal(badge.style.color, undefined, "neutral colour");
+  assert.equal(container.findAll("span").filter((s) => s.className === "rederive-panel-answer").length, 0);
+  assert.match(collectText(container), /Asked for help/);
+});
+
 test("the panel refetches on this chat's record and turn changes and on resync", async () => {
   const app = activateFrontend();
   app.mount("c1");

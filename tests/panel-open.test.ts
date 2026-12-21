@@ -228,7 +228,7 @@ function activateFrontendApp(options: { throwOnOpen?: boolean } = {}) {
     const props = {
       chatId: overrides.chatId ?? "c1",
       questionId: "q1",
-      contractVersion: overrides.contractVersion ?? 2,
+      contractVersion: overrides.contractVersion ?? 3,
       active: true,
       answer: { status: "empty" },
       input: { question: "Your question", payload },

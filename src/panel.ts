@@ -4,8 +4,10 @@
 // card, never throws.
 import {
   DESIGN_QUESTION,
+  HELP_VIEW,
   PICK_QUESTION,
   gradeView,
+  isHelpAnswer,
   readConfidence,
   readGrade,
   type Confidence,
@@ -23,6 +25,8 @@ interface Card {
   constraintsGiven: number;
   payload: Record<string, unknown>;
   questionId: string | null;
+  /** Version 3 added Help requests; older cards keep the old detail wording. */
+  contractVersion: number;
 }
 
 interface RawAttempt {
@@ -30,6 +34,8 @@ interface RawAttempt {
   text: string;
   letter: string | null;
   confidence: Confidence | null;
+  help: boolean;
+  contractVersion: number;
   outcome: Record<string, unknown> | null;
 }
 
@@ -60,7 +66,9 @@ function cardPayload(entry: unknown): Card | null {
   if (typeof problemId !== "string" || !problemId) return null;
   if (typeof constraintsGiven !== "number" || !Number.isInteger(constraintsGiven) || constraintsGiven < 0) return null;
   const questionId = typeof e.questionId === "string" && e.questionId ? e.questionId : null;
-  return { typeId: e.typeId, problemId, constraintsGiven, payload, questionId };
+  // Cards saved before 0.5.0 predate contractVersion 3; a missing field is old.
+  const contractVersion = typeof e.contractVersion === "number" ? e.contractVersion : 1;
+  return { typeId: e.typeId, problemId, constraintsGiven, payload, questionId, contractVersion };
 }
 
 /** Cards in one assistant message, in content-index order. */
@@ -77,9 +85,10 @@ function cardsIn(message: Record<string, unknown>): unknown[] {
 }
 
 /** The learner's answer from one matched result, or null when it isn't a valid saved answer. */
-function parseAnswer(card: Card, details: Record<string, unknown>): { text: string; letter: string | null; confidence: Confidence | null } | null {
+function parseAnswer(card: Card, details: Record<string, unknown>): { text: string; letter: string | null; confidence: Confidence | null; help: boolean } | null {
   const answer = asRecord(details.answer);
   if (!answer) return null;
+  if (isHelpAnswer(answer)) return { text: "", letter: null, confidence: null, help: true };
   const confidence = readConfidence(answer);
   const rawOptions = card.payload.options;
   const isPick = card.typeId === PICK_QUESTION.typeId || (Array.isArray(rawOptions) && rawOptions.length > 0);
@@ -89,10 +98,10 @@ function parseAnswer(card: Card, details: Record<string, unknown>): { text: stri
       ? rawOptions.map((item) => asRecord(item)).find((option) => option?.letter === answer.choice)
       : null;
     if (!picked || typeof picked.text !== "string" || !picked.text) return null;
-    return { text: picked.text, letter: answer.choice, confidence };
+    return { text: picked.text, letter: answer.choice, confidence, help: false };
   }
   if (typeof answer.design !== "string" || !answer.design.trim()) return null;
-  return { text: answer.design, letter: null, confidence };
+  return { text: answer.design, letter: null, confidence, help: false };
 }
 
 export function panelView(record: unknown, course: ReadyCourse, repoName: string, repoChangedAt: string | null): PanelView {
@@ -157,6 +166,8 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
         text: parsed.text,
         letter: parsed.letter,
         confidence: parsed.confidence,
+        help: parsed.help,
+        contractVersion: card.contractVersion,
         outcome: asRecord(details.grading),
       });
     }
@@ -210,7 +221,8 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
     .slice()
     .reverse()
     .map((attempt) => {
-      const view = gradeView(attempt.outcome, attempt.confidence);
+      if (attempt.help) return { id: attempt.id, text: "", letter: null, grade: HELP_VIEW };
+      const view = gradeView(attempt.outcome, attempt.confidence, attempt.contractVersion);
       const grade = attempt.outcome && "result" in attempt.outcome ? readGrade(attempt.outcome.result) : null;
       const filtered = grade?.constraint && !constraints.includes(grade.constraint) ? { ...view, detail: null } : view;
       return {

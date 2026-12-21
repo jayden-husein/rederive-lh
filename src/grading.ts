@@ -5,7 +5,7 @@
 import type { AssistantMessage, Context } from "@earendil-works/pi-ai";
 import type { ModelCatalogResponse, PluginInferenceRequest, PluginQuestionTypeDefinition } from "learnharness-plugin-api";
 import { Type } from "typebox";
-import { CONFIDENCE_STOPS, DESIGN_QUESTION, MAX_DESIGN_CHARS, PICK_QUESTION, type DesignAnswer, type DesignGrade, type DesignPayload, type Verdict } from "./design-card.ts";
+import { CONFIDENCE_STOPS, DESIGN_QUESTION, isHelpAnswer, MAX_DESIGN_CHARS, PICK_QUESTION, type DesignAnswer, type DesignGrade, type DesignPayload, type HelpAnswer, type Verdict } from "./design-card.ts";
 import { hasMarkedOptions, letteredOptions, MAX_CONSTRAINTS, OPTION_LETTERS, type Decision, type DecisionOption, type StoredMap } from "./map.ts";
 import type { ChatState } from "./sessions.ts";
 import { TOOL_NAMES } from "./names.ts";
@@ -53,18 +53,30 @@ export function confidenceSchema(options: { description?: string } = {}) {
 /** The learner's confidence: how sure they are their answer holds up. The grader never sees it. */
 const ConfidenceField = Type.Optional(confidenceSchema());
 
-export const DesignAnswerSchema = Type.Object(
-  { design: Type.String({ minLength: 1, maxLength: MAX_DESIGN_CHARS }), confidence: ConfidenceField },
-  { additionalProperties: false },
+/** A Help request: no design, choice or confidence. */
+export const HelpAnswerSchema = Type.Object({ help: Type.Literal(true) }, { additionalProperties: false });
+export const DesignAnswerSchema = Type.Union(
+  [
+    Type.Object(
+      { design: Type.String({ minLength: 1, maxLength: MAX_DESIGN_CHARS }), confidence: ConfidenceField },
+      { additionalProperties: false },
+    ),
+    HelpAnswerSchema,
+  ],
 );
-export const PickAnswerSchema = Type.Object({ choice: Type.String({ minLength: 1, maxLength: 1 }), confidence: ConfidenceField }, { additionalProperties: false });
+export const PickAnswerSchema = Type.Union(
+  [
+    Type.Object({ choice: Type.String({ minLength: 1, maxLength: 1 }), confidence: ConfidenceField }, { additionalProperties: false }),
+    HelpAnswerSchema,
+  ],
+);
 
 const SHARED_RULES =
   "Use the card for one narrow question about the Scene, or about a constraint as it happens in the same Scene. " +
   "Pose it as type check on the design-decisions plan node; constraintsGiven counts a constraint added in the same message. " +
   "Only in a rederive or onboarding chat with a loaded problem; every other question stays ask_user_question. " +
   "The grade (holds up so far / partly / breaks, with the constraint it fails) judges the answer against the question asked on the card and the constraints given so far, not the hidden decision. " +
-  "The answer carries `confidence`, how sure the learner said they were (0-100%, 50 = a coin flip or untouched). " +
+  "The answer carries `confidence`, how sure the learner said they were (0-100%, 50 = a coin flip or untouched); a Help request has no design, choice or confidence and gets no grade. " +
   "Name a mismatch in a line: sure and it breaks, or unsure and it holds.";
 
 const DESIGN_DESCRIPTION =
@@ -74,7 +86,7 @@ const DESIGN_DESCRIPTION =
 
 const PICK_DESCRIPTION =
   'Rederive plugin: "which option fits" on the loaded rederive problem, as a card that grades the pick, with a thinking box for their reasoning. ' +
-  "Use it when the learner is stuck on the design idea: pass the problem's options with its letters, in its order, and never list them in a message: the card shows them. " +
+  "Use it when the learner asks which option fits, when they are still lost after the first help reply, or after an answer that fails the problem so far: pass the problem's options with its letters, in its order, and never list them in a message: the card shows them. " +
   SHARED_RULES;
 
 // ---------------------------------------------------------------------------
@@ -227,6 +239,7 @@ function validateQuestionLetters(payload: DesignPayload): string[] | undefined {
 }
 
 function validateAnyAnswer(payload: DesignPayload, answer: DesignAnswer): string[] | undefined {
+  if (isHelpAnswer(answer)) return undefined;
   if (payload.options?.length) {
     const letters = optionLetters(payload);
     if (!("choice" in answer) || !letters.includes(answer.choice)) return [`Pick one of ${letters.join(", ")}.`];
@@ -236,7 +249,8 @@ function validateAnyAnswer(payload: DesignPayload, answer: DesignAnswer): string
   return undefined;
 }
 
-async function gradeAnyAnswer(deps: GraderDeps, chatId: string, question: string, payload: DesignPayload, answer: DesignAnswer, signal: AbortSignal): Promise<DesignGrade> {
+async function gradeAnyAnswer(deps: GraderDeps, chatId: string, question: string, payload: DesignPayload, answer: DesignAnswer, signal: AbortSignal): Promise<DesignGrade | HelpAnswer> {
+  if (isHelpAnswer(answer)) return { help: true };
   const { repo } = await deps.store.getChat(chatId);
   const map = repo ? await deps.maps.current(repo.id) : null;
   if (!map) throw new Error(`No decision map for this chat, so this answer wasn't graded. Call ${TOOL_NAMES.nextProblem} first.`);
