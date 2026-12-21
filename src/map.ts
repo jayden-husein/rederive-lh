@@ -13,8 +13,12 @@ const Text = (description: string, maxLength = 1000) => Type.String({ minLength:
 export const DecisionSchema = Type.Object(
   {
     id: Type.String({ pattern: "^D([1-9]|10)$", description: 'Position in build order: "D1", "D2", ...' }),
-    title: Text("The problem as a short heading, without naming the solution.", 120),
+    title: Text("The problem as a short heading, without naming the solution or its technique.", 120),
     problem: Text("What has to work, in plain words, with no solution terms."),
+    scene: Text(
+      "The short concrete moment the problem opens with: a named person or role, one concrete moment, what already exists and what goes wrong. No solution or technique terms.",
+    ),
+    question: Text("One narrow question about the Scene, answerable from it, with no solution or technique terms."),
     given: Text("What already exists at this point in the build order."),
     constraints: Type.Array(
       Type.Object(
@@ -74,8 +78,9 @@ type WorkerDecision = Static<typeof DecisionSchema>;
 type WorkerOption = WorkerDecision["options"][number];
 /** A map option. Maps built before step 9 have no `real`/`failsAt`. */
 export type DecisionOption = Omit<WorkerOption, "real"> & Partial<Pick<WorkerOption, "real">>;
-/** A map decision. Maps built before step 8 have no `files`. */
-export type Decision = Omit<WorkerDecision, "files" | "options"> & Partial<Pick<WorkerDecision, "files">> & { options: DecisionOption[] };
+/** A map decision. Maps built before step 8 have no `files`; before 0.5.0, no `scene` or `question`. */
+export type Decision = Omit<WorkerDecision, "files" | "scene" | "question" | "options"> &
+  Partial<Pick<WorkerDecision, "files" | "scene" | "question">> & { options: DecisionOption[] };
 
 export const OPTION_LETTERS = ["A", "B", "C", "D"] as const;
 
@@ -138,6 +143,17 @@ export function validateMapResult(result: unknown): asserts result is DecisionMa
     else if (key) techniques.set(key, d.id);
   }
   decisions.forEach((d) => {
+    const technique = String(d?.decision?.technique ?? "").trim();
+    if (!technique) return;
+    const needle = technique.toLowerCase();
+    for (const field of ["title", "scene", "question"] as const) {
+      const value = d?.[field];
+      if (typeof value === "string" && value.toLowerCase().includes(needle)) {
+        problems.push(`${d.id}.${field} contains its technique "${technique}"; keep the technique out of the title, scene and question so the learner works it out.`);
+      }
+    }
+  });
+  decisions.forEach((d) => {
     for (const file of Array.isArray(d?.files) ? d.files : []) {
       if (!isRepoRelative(String(file))) problems.push(`${d.id}.files has "${file}"; use paths relative to the repo root, without "..".`);
     }
@@ -180,6 +196,8 @@ export function renderMapMarkdown(map: StoredMap): string {
       "",
       `## ${d.id}. ${d.title}`,
       `- Problem: ${d.problem}`,
+      ...(d.scene ? [`- Scene: ${d.scene}`] : []),
+      ...(d.question ? [`- Question: ${d.question}`] : []),
       `- Given: ${d.given}`,
       "- Constraints, in order:",
       ...d.constraints.map((c, i) => `  ${i + 1}. ${c.text} -> breaks: ${c.breaks}`),

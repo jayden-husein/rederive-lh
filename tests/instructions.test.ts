@@ -131,6 +131,12 @@ test("worker instructions carry the fixes from the first real map review", () =>
   assert.match(WORKER_INSTRUCTIONS, /testing, build and tooling/);
 });
 
+test("worker instructions explain what makes a good Scene and opening question", () => {
+  assert.match(WORKER_INSTRUCTIONS, /- scene: .*named person or role.*one concrete moment.*what already exists.*what goes wrong/i);
+  assert.match(WORKER_INSTRUCTIONS, /- question: .*one narrow thing to answer about the scene.*answerable from the scene alone/i);
+  assert.match(WORKER_INSTRUCTIONS, /Never name the technique or a repo identifier in the title, scene, question or problem/);
+});
+
 test("the prober asks which parts once, only for a partly-written repo, and names folders only there", () => {
   const text = proberInstructions(base);
   assert.match(text, /wrote only part of it.*rederive or onboarding.*"Which parts did you write\?".*top-level folders/);
@@ -145,7 +151,8 @@ test("whose-part rules come only in a group-project chat, in rederive and onboar
     const text = modeRules(mode, { partial: true });
     assert.match(text, /### Whose part \(this chat: a group project\)/);
     assert.match(text, /Theirs or shared:.*the part they wrote/);
-    assert.match(text, /what they tried first/);
+    assert.match(text, /Give the Scene, then ask how their code handles it, why they built it that way and what they tried first/);
+    assert.match(text, /stays on ask_user_question/);
     assert.match(text, /options they didn't pick/);
     assert.match(text, /"the part you wrote".*never a component or folder name/);
     assert.match(text, /partner's problem.*rederive_next_problem.*id.*Don't skip/);
@@ -174,6 +181,18 @@ test("design answers on a problem go on the graded card; every other question st
   }
   // The prober never poses design problems, so it never sees the cards.
   assert.doesNotMatch(proberInstructions(base), /rederive_ask_(design|pick)/);
+});
+
+test("the tutor opens with the Scene and asks one narrow question; constraints happen in the same Scene", () => {
+  for (const text of [modeRules("rederive"), modeRules("onboarding")]) {
+    assert.match(text, /Open it with its Scene/);
+    assert.match(text, /ask its opening question, one narrow question answerable from the Scene/);
+    assert.match(text, /older map that has no Scene or opening question, write both yourself from the Problem and Given/);
+    assert.match(text, /Introduce each constraint as something that happens in the same Scene/);
+    assert.match(text, /ask one narrow question about it/);
+    assert.match(text, /Put the narrow question asked in the card's question field/);
+    assert.match(text, /graded against the question asked on the card, the Problem and the constraints given so far/);
+  }
 });
 
 test("the teacher acts on the grade without repeating it or revealing the decision", () => {

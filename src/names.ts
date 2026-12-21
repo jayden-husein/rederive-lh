@@ -100,6 +100,7 @@ export interface PanelAttempt {
 export interface PanelView {
   /** Null when this chat has no repo open. */
   repoName: string | null;
+  /** The current problem's title and its Scene, or its Problem text for an older map. */
   problem: { title: string; text: string } | null;
   /** The problem's first N constraints, where N is the highest used by its cards since it became current. */
   constraints: string[];

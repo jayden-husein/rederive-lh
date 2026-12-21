@@ -25,10 +25,12 @@ const REPO = { id: "r1", name: "tiny", kind: "local", source: "C:\\tiny", path: 
 /** A finished map where every hidden field of every problem has its own unique text. */
 function hiddenMap() {
   const secret = (n: number, field: string) => `SECRET_D${n}_${field}`;
-  const decision = (n: number, visible?: { title: string; problem: string; constraint: string }) => ({
+  const decision = (n: number, visible?: { title: string; problem: string; scene: string; constraint: string }) => ({
     id: `D${n}`,
     title: visible?.title ?? secret(n, "TITLE"),
     problem: visible?.problem ?? secret(n, "PROBLEM"),
+    scene: visible?.scene ?? secret(n, "SCENE"),
+    question: secret(n, "QUESTION"),
     given: secret(n, "GIVEN"),
     constraints: [
       { text: visible?.constraint ?? secret(n, "CONSTRAINT_1"), breaks: secret(n, "BREAK_1") },
@@ -54,8 +56,8 @@ function hiddenMap() {
     taskId: "t1",
     rootProblem: "SECRET_ROOT_PROBLEM",
     decisions: [
-      decision(1, { title: "Problem title one", problem: "Problem text one", constraint: "Visible constraint one" }),
-      decision(2, { title: "Second title", problem: "Second text", constraint: "Second constraint" }),
+      decision(1, { title: "Problem title one", problem: "Problem text one", scene: "Scene one", constraint: "Visible constraint one" }),
+      decision(2, { title: "Second title", problem: "Second text", scene: "Second scene", constraint: "Second constraint" }),
       decision(3),
       decision(4),
       decision(5),
@@ -239,7 +241,7 @@ test("a posed card makes its problem current, whether answered or not, and loadi
   const posed = await setup({ messages: [cardMessage(BUILT_MS + 1000, "D1", 1)] });
   assert.deepEqual(await posed.getPanel(), {
     repoName: "tiny",
-    problem: { title: "Problem title one", text: "Problem text one" },
+    problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
     finished: [],
@@ -249,7 +251,7 @@ test("a posed card makes its problem current, whether answered or not, and loadi
   const answered = await setup({ messages: [cardMessage(BUILT_MS + 1000, "D1", 1), oldAnswer(BUILT_MS + 2000)] });
   assert.deepEqual(await answered.getPanel(), {
     repoName: "tiny",
-    problem: { title: "Problem title one", text: "Problem text one" },
+    problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
     finished: [],
@@ -279,7 +281,7 @@ test("constraints appear with the highest count used by the problem's cards sinc
   });
   assert.deepEqual(await next.getPanel(), {
     repoName: "tiny",
-    problem: { title: "Second title", text: "Second text" },
+    problem: { title: "Second title", text: "Second scene" },
     constraints: ["Second constraint"],
     attempts: [],
     finished: [],
@@ -306,7 +308,7 @@ test("logging or skipping the current problem clears it until the next card", as
       cardMessage(BUILT_MS + 3000, "D2", 1),
     ],
   });
-  assert.deepEqual((await again.getPanel()).problem, { title: "Second title", text: "Second text" });
+  assert.deepEqual((await again.getPanel()).problem, { title: "Second title", text: "Second scene" });
 
   // A log result for a different problem leaves the current one alone.
   const other = await setup({
@@ -315,7 +317,7 @@ test("logging or skipping the current problem clears it until the next card", as
       toolResult(BUILT_MS + 2000, "rederive_log_problem", { id: "D1", skipped: false, nextProblemId: "D3" }),
     ],
   });
-  assert.deepEqual((await other.getPanel()).problem, { title: "Second title", text: "Second text" });
+  assert.deepEqual((await other.getPanel()).problem, { title: "Second title", text: "Second scene" });
 });
 
 test("cards from before the current map was built are ignored", async () => {
@@ -328,7 +330,7 @@ test("cards from before the current map was built are ignored", async () => {
   assert.deepEqual(await getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
 
   const fresh = await setup({ messages: [cardMessage(BUILT_MS + 1000, "D1", 1)] });
-  assert.deepEqual((await fresh.getPanel()).problem, { title: "Problem title one", text: "Problem text one" });
+  assert.deepEqual((await fresh.getPanel()).problem, { title: "Problem title one", text: "Scene one" });
 });
 
 test("cards from before the chat switched to its current repo are ignored; old session files load unchanged", async () => {
@@ -346,11 +348,11 @@ test("cards from before the chat switched to its current repo are ignored; old s
     repoChangedAt: switchedAt,
     messages: [cardMessage(switchedMs + 1000, "D1", 1)],
   });
-  assert.deepEqual((await after.getPanel()).problem, { title: "Problem title one", text: "Problem text one" });
+  assert.deepEqual((await after.getPanel()).problem, { title: "Problem title one", text: "Scene one" });
 
   // Existing sessions.json without the repo-change time still loads and cards after the map count.
   const old = await setup({ messages: [cardMessage(BUILT_MS + 1000, "D1", 1)] });
-  assert.deepEqual((await old.getPanel()).problem, { title: "Problem title one", text: "Problem text one" });
+  assert.deepEqual((await old.getPanel()).problem, { title: "Problem title one", text: "Scene one" });
 });
 
 test("while a map is being built or missing, and with no repo, nothing shows and both lists stay empty", async () => {
@@ -477,7 +479,7 @@ test("a first card with constraintsGiven 0 shows the problem and no constraints"
   const { getPanel } = await setup({ messages: [cardMessage(BUILT_MS + 1000, "D1", 0)] });
   assert.deepEqual(await getPanel(), {
     repoName: "tiny",
-    problem: { title: "Problem title one", text: "Problem text one" },
+    problem: { title: "Problem title one", text: "Scene one" },
     constraints: [],
     attempts: [],
     finished: [],
@@ -496,7 +498,7 @@ test("pick cards make their problem current too", async () => {
   const { getPanel } = await setup({ messages: [pick] });
   assert.deepEqual(await getPanel(), {
     repoName: "tiny",
-    problem: { title: "Problem title one", text: "Problem text one" },
+    problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
     finished: [],
@@ -514,7 +516,7 @@ test("a skipped problem that comes back starts its constraints again", async () 
   });
   assert.deepEqual(await getPanel(), {
     repoName: "tiny",
-    problem: { title: "Problem title one", text: "Problem text one" },
+    problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
     finished: [],
@@ -550,7 +552,7 @@ test("malformed chat records skip that card and never throw", async () => {
   const { getPanel } = await setup({ messages: [good, ...malformed] });
   assert.deepEqual(await getPanel(), {
     repoName: "tiny",
-    problem: { title: "Problem title one", text: "Problem text one" },
+    problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
     finished: [],
@@ -662,7 +664,7 @@ test("a closed or unanswered card is not an attempt", async () => {
   const { getPanel } = await setup({ messages: [closed, dismissed, unanswered] });
   assert.deepEqual(await getPanel(), {
     repoName: "tiny",
-    problem: { title: "Problem title one", text: "Problem text one" },
+    problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
     finished: [],
@@ -998,7 +1000,7 @@ test("the result never contains hidden map text, only allowed fields", async () 
   assert.deepEqual(Object.keys(result).sort(), ["attempts", "constraints", "finished", "problem", "repoName", "skipped"]);
   assert.deepEqual(Object.keys(result.problem).sort(), ["text", "title"]);
   assert.equal(result.repoName, map.repoName);
-  assert.deepEqual(result.problem, { title: map.decisions[0]!.title, text: map.decisions[0]!.problem });
+  assert.deepEqual(result.problem, { title: map.decisions[0]!.title, text: map.decisions[0]!.scene });
   assert.deepEqual(result.constraints, [map.decisions[0]!.constraints[0]!.text]);
   assert.deepEqual(result.finished, [{ title: map.decisions[0]!.title, explained: true }]);
   assert.deepEqual(result.skipped, [map.decisions[1]!.title]);
@@ -1024,7 +1026,9 @@ test("the result never contains hidden map text, only allowed fields", async () 
       const visible = d.id === "D1";
       return [
         ...(titleVisible ? [] : [d.title]),
-        ...(visible ? [] : [d.problem]),
+        d.problem,
+        ...(visible ? [] : [d.scene]),
+        d.question,
         d.given,
         ...d.constraints.flatMap((c, i) => [
           ...(visible && i === 0 ? [] : [c.text]),
@@ -1047,7 +1051,18 @@ test("the result never contains hidden map text, only allowed fields", async () 
   for (const id of map.decisions.map((d) => d.id)) {
     assert.equal(text.includes(id), false, `result leaked problem id ${id}`);
   }
-  for (const fieldName of ["rootProblem", "decision", "options", "evidence", "files", "given", "breaks", "thinking", "readingThinking", "grading", "gradedBy", "notes", "todo", "remaining", "count", "total", "problemId", "state"]) {
+  for (const fieldName of ["rootProblem", "decision", "options", "evidence", "files", "given", "breaks", "scene", "question", "thinking", "readingThinking", "grading", "gradedBy", "notes", "todo", "remaining", "count", "total", "problemId", "state"]) {
     assert.equal(text.includes(fieldName), false, `result leaked ${fieldName}`);
   }
+});
+
+test("an older map without Scene fields loads and shows the current problem text", async () => {
+  const old = hiddenMap();
+  for (const d of old.decisions) {
+    Reflect.deleteProperty(d, "scene");
+    Reflect.deleteProperty(d, "question");
+  }
+  const { getPanel } = await setup({ map: old, messages: [cardMessage(BUILT_MS + 1000, "D1", 1)] });
+  assert.equal((await getPanel()).problem?.title, "Problem title one");
+  assert.equal((await getPanel()).problem?.text, "Problem text one");
 });

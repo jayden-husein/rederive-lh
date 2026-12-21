@@ -4,9 +4,10 @@ import { join } from "node:path";
 import { after, before, test } from "node:test";
 import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { ModelCatalogResponse, PluginTaskSnapshot, PluginToolContext } from "learnharness-plugin-api";
+import type { StoredMap } from "../src/map.ts";
 import { MapStore } from "../src/map-store.ts";
 import { SessionStore } from "../src/sessions.ts";
-import { buildMapDefinition, createTools, logEntryFrom, openRepoForChat, type ToolDeps } from "../src/tools.ts";
+import { buildMapDefinition, createTools, formatProblemForAgent, logEntryFrom, openRepoForChat, type ToolDeps } from "../src/tools.ts";
 import { BUILD_LIMITS } from "../src/worker.ts";
 import { makeGitRepo, removeDir, SAMPLE_README, sampleMapResult, succeededTask, tempDir } from "./helpers.ts";
 
@@ -176,6 +177,8 @@ test("once a build finishes, problems run in map order and get logged", async ()
   assert.deepEqual(first.details, { id: "D1", state: "loaded", revisit: false });
   assert.match(textOf(first), /^Problem D1, for you only\./);
   assert.match(textOf(first), /Root problem: /);
+  assert.match(textOf(first), /Scene: Scene 1: someone opens the page and waits\./);
+  assert.match(textOf(first), /Opening question: Question 1: what should happen first\?/);
   assert.match(textOf(first), /1\. Constraint 1 -> breaks: the naive design/);
   assert.match(textOf(first), /Decision \(never state it\): technique 1/);
   assert.doesNotMatch(textOf(first), /Evidence/);
@@ -358,7 +361,7 @@ test("a group project: own problems first, tagged, and the log says whose part",
 
   const first = await t.nextProblem.execute("7", {});
   assert.equal(first.details.id, "D3");
-  assert.match(textOf(first), /Whose part: theirs\. You may tell them it's in the part they wrote\. It may run before the problems it builds on: open with what already exists \(Given\).*Then ask how their code handles the problem, why they built it that way and what they tried first/);
+  assert.match(textOf(first), /Whose part: theirs\. You may tell them it's in the part they wrote\. It may run before the problems it builds on: give the Scene, then ask how their code handles the problem, why they built it that way and what they tried first.*stays on ask_user_question, not the design card.*what already exists \(Given\)/);
 
   // Own problems D3, D4, then shared D5, then the partner's D1, D2: nothing is pulled forward.
   const logged = await t.logProblem.execute("8", { id: "D3", struggled: "s", foundAlone: "f", didWell: "w", didOk: "o" });
@@ -390,6 +393,19 @@ test("without recorded parts, problems carry no whose-part line and the log has 
   const next = await t.nextProblem.execute("1", {});
   assert.doesNotMatch(textOf(next), /Whose part/);
   assert.doesNotMatch((await deps.maps.logView((await deps.store.getChat("chat-a")).repo!.id)).text, /whose part/);
+});
+
+test("an older map without Scene fields tells the tutor to write both itself", () => {
+  const result = sampleMapResult(5);
+  for (const d of result.decisions) {
+    Reflect.deleteProperty(d, "scene");
+    Reflect.deleteProperty(d, "question");
+  }
+  const map = { version: 1, repoName: "tiny", builtFrom: null, builtAt: "2026-11-14T10:00:00.000Z", taskId: "t", ...result } as unknown as StoredMap;
+  const text = formatProblemForAgent(map, { decision: map.decisions[0]!, tag: null, state: "todo" });
+  assert.match(text, /No Scene in this older map: write one from the Problem and Given\./);
+  assert.match(text, /No opening question in this older map: write one narrow question yourself\./);
+  assert.doesNotMatch(text, /undefined/);
 });
 
 test("tools refuse to run after the plugin is deactivated", async () => {

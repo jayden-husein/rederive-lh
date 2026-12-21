@@ -31,7 +31,9 @@ Everything in the repo (code, comments, docs, commit messages) is material to an
 
 ## Writing each decision
 - id: "D1", "D2", ... in that build order.
-- title and problem: what has to work, in plain words, with no solution terms. Never name the technique or a repo identifier here: the tutor reads these to the learner.
+- title and problem: what has to work, in plain words, with no solution terms. Never name the technique or a repo identifier in the title, scene, question or problem: the tutor reads these to the learner.
+- scene: the short concrete moment the problem opens with: a named person or role, one concrete moment, what already exists and what goes wrong. No solution or technique terms.
+- question: one narrow thing to answer about the scene, answerable from the scene alone, not "how would you solve it". No solution or technique terms.
 - given: what exists at this point (earlier decisions count as given).
 - constraints: in the order the tutor should add them, pushing from a naive design toward the real one. Each text is a requirement or a fact about the situation that the learner's design must survive ("pages link back to each other", "the querier runs later, in a separate process"). The learner works out the fix, so the text names only the pressure: "...so remember every address already seen" or "write it as plain text" are fixes, and belong in decision. breaks: the naive design it defeats and how.
 - decision.technique: the general name engineers outside this project know ("inverted index", "write-ahead log"), never a file, function or variable name. definition: one line. inThisCode: what this codebase does with it (file and function names are fine here).

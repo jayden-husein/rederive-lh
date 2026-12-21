@@ -37,8 +37,51 @@ test("map.md follows rederive's layout", () => {
   };
   const md = renderMapMarkdown(map);
   assert.match(md, /^# Decision map\nrepo: tiny-search \| built from: abc1234 \| date: 2026-11-14\nroot problem: Finding pages/);
-  assert.match(md, /## D1\. Problem 1\n- Problem: .*\n- Given: .*\n- Constraints, in order:\n {2}1\. Constraint 1 -> breaks: the naive design\n- Decision: technique 1: /);
+  assert.match(
+    md,
+    /## D1\. Problem 1\n- Problem: .*\n- Scene: Scene 1: someone opens the page and waits\.\n- Question: Question 1: what should happen first\?\n- Given: .*\n- Constraints, in order:\n {2}1\. Constraint 1 -> breaks: the naive design\n- Decision: technique 1: /,
+  );
   assert.match(md, /- Evidence: code only\n$/);
+});
+
+test("the worker must give a Scene and opening question, but maps built before them still load", () => {
+  const missing = sampleMapResult(5) as { decisions: Record<string, unknown>[] };
+  delete missing.decisions[0]!.scene;
+  delete missing.decisions[0]!.question;
+  assert.equal(Value.Check(DecisionMapResultSchema, missing), false);
+
+  const old = sampleMapResult(5) as { decisions: Record<string, unknown>[] };
+  for (const d of old.decisions) {
+    delete d.scene;
+    delete d.question;
+  }
+  assert.doesNotThrow(() => validateMapResult(old));
+  // An old map's readable copy simply leaves the new fields out.
+  const map: StoredMap = {
+    version: 1, repoName: "tiny-search", builtFrom: null, builtAt: "2026-11-14T10:00:00.000Z", taskId: "t",
+    ...(old as unknown as ReturnType<typeof sampleMapResult>),
+  };
+  const md = renderMapMarkdown(map);
+  assert.doesNotMatch(md, /- Scene:|- Question:|undefined/);
+});
+
+test("a problem's title, Scene or opening question must not contain its own technique", () => {
+  const inTitle = sampleMapResult(5);
+  inTitle.decisions[0]!.title = "Use Technique 1 here";
+  assert.throws(() => validateMapResult(inTitle), /D1\.title contains its technique "technique 1"/);
+
+  const inScene = sampleMapResult(5);
+  inScene.decisions[1]!.scene = "A reader hits a technique 2 on the page.";
+  assert.throws(() => validateMapResult(inScene), /D2\.scene contains its technique "technique 2"/);
+
+  const inQuestion = sampleMapResult(5);
+  inQuestion.decisions[2]!.question = "Would TECHNIQUE 3 help here?";
+  assert.throws(() => validateMapResult(inQuestion), /D3\.question contains its technique "technique 3"/);
+
+  // Only its own technique is banned: another problem's technique is not its answer.
+  const otherTechnique = sampleMapResult(5);
+  otherTechnique.decisions[0]!.question = "Would technique 2 help here?";
+  assert.doesNotThrow(() => validateMapResult(otherTechnique));
 });
 
 test("files must be repo-relative", () => {

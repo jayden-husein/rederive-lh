@@ -74,6 +74,8 @@ export function sampleMapResult(count = 5) {
       id: `D${i + 1}`,
       title: `Problem ${i + 1}`,
       problem: `Something has to work (${i + 1}).`,
+      scene: `Scene ${i + 1}: someone opens the page and waits.`,
+      question: `Question ${i + 1}: what should happen first?`,
       given: "Earlier parts.",
       constraints: [{ text: `Constraint ${i + 1}`, breaks: "the naive design" }],
       decision: { technique: `technique ${i + 1}`, definition: "A definition.", inThisCode: "index.c does it." },

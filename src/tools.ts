@@ -502,8 +502,9 @@ export interface NextProblemDetails {
 // Own problems run before the earlier problems they build on, so Given may name designs
 // the learner hasn't derived yet.
 const OWN_OPENING =
-  "It may run before the problems it builds on: open with what already exists (Given) in a sentence or two, by what each piece does, never by its technique name. " +
-  'Then ask how their code handles the problem, why they built it that way and what they tried first, not "how would you solve it".';
+  "It may run before the problems it builds on: give the Scene, then ask how their code handles the problem, why they built it that way and what they tried first, " +
+  'not "how would you solve it"; that question stays on ask_user_question, not the design card. ' +
+  "Describe what already exists (Given) by what each piece does, never by its technique name.";
 
 const PART_LINES: Record<PartTag, string> = {
   theirs: `Whose part: theirs. You may tell them it's in the part they wrote. ${OWN_OPENING}`,
@@ -527,6 +528,8 @@ export function formatProblemForAgent(map: StoredMap, problem: CourseProblem): s
     problem.tag ? PART_LINES[problem.tag] : "",
     first ? `Root problem: ${map.rootProblem}` : "",
     `Problem: ${d.problem}`,
+    d.scene ? `Scene: ${d.scene}` : "No Scene in this older map: write one from the Problem and Given.",
+    d.question ? `Opening question: ${d.question}` : "No opening question in this older map: write one narrow question yourself.",
     `Given: ${d.given}`,
     "Constraints, one at a time:",
     ...d.constraints.map((c, i) => `${i + 1}. ${c.text} -> breaks: ${c.breaks}`),
