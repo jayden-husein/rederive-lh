@@ -28,6 +28,7 @@ import {
   type GradeView,
 } from "./design-card.ts";
 import { OPERATIONS, type BackgroundIdea } from "./names.ts";
+import { trackCard } from "./question-cards.ts";
 
 type Ui = PluginFrontendContext["ui"];
 
@@ -335,6 +336,7 @@ function mountChoiceEditor(ctx: PluginFrontendContext, container: HTMLElement, p
   // As in the native quiz, ← / → move the confidence; ↑ / ↓ still pick.
   const stopArrows = listenForArrows(root, picker, props.signal);
   const goodToKnow = mountGoodToKnow(ctx, root, props);
+  const untrack = trackCard(props.questionId, root, () => inputs.find((input) => input.checked) ?? inputs[0] ?? null);
   // The reasoning goes in the host thinking box (showThinking on the pick card), which
   // also takes dictation, so this editor has no box of its own.
   const apply = (state: PluginQuestionAnswerState, nextActive: boolean) => {
@@ -361,6 +363,7 @@ function mountChoiceEditor(ctx: PluginFrontendContext, container: HTMLElement, p
       picker.dispose();
       goodToKnow.dispose();
       for (const w of widgets) w.dispose();
+      untrack();
       root.remove();
     },
   };
@@ -386,6 +389,7 @@ function mountDesignEditor(ctx: PluginFrontendContext, container: HTMLElement, p
   const picker = mountConfidence(ui, root, props, publish);
   const stopArrows = listenForArrows(root, picker, props.signal);
   const goodToKnow = mountGoodToKnow(ctx, root, props);
+  const untrack = trackCard(props.questionId, root, () => box);
   const apply = (state: PluginQuestionAnswerState, nextActive: boolean) => {
     active = nextActive;
     const draft = readAnswer(state);
@@ -413,6 +417,7 @@ function mountDesignEditor(ctx: PluginFrontendContext, container: HTMLElement, p
       stopArrows();
       picker.dispose();
       goodToKnow.dispose();
+      untrack();
       root.remove();
     },
   };
@@ -434,6 +439,7 @@ export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () =>
   const mountAnswered: NonNullable<PluginQuestionRenderer["mountAnswered"]> = (container, props) => {
     if (props.signal.aborted) return;
     const root = cardRoot(container);
+    const untrack = trackCard(props.questionId, root);
     const answer = mountMarkdown(ctx.ui, root, answerText(props.input.payload as unknown as DesignPayload, props.answer as unknown as DesignAnswer), props.signal);
 
     const view = gradeView(props.grading, readConfidence(props.answer));
@@ -451,6 +457,7 @@ export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () =>
       badge.dispose();
       answer.dispose();
       badgeSlot.remove();
+      untrack();
       root.remove();
     };
   };

@@ -106,6 +106,9 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
   let rawAttempts: RawAttempt[] = [];
   // A card is matched to its answer by question id; the host makes it unique.
   const pending = new Map<string, Card>();
+  // The IDs of each Problem's cards in this chat, oldest first.
+  const cardIdsByProblem = new Map<string, string[]>();
+  const cardIdsFor = (problemId: string): string[] => [...(cardIdsByProblem.get(problemId) ?? [])];
 
   const clearCurrent = () => {
     currentId = null;
@@ -124,6 +127,11 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
       for (const entry of cardsIn(message)) {
         const card = cardPayload(entry);
         if (!card || !decisions.has(card.problemId)) continue;
+        if (card.questionId !== null) {
+          const ids = cardIdsByProblem.get(card.problemId) ?? [];
+          if (!ids.includes(card.questionId)) ids.push(card.questionId);
+          cardIdsByProblem.set(card.problemId, ids);
+        }
         if (currentId === card.problemId) {
           constraintsUsed = Math.max(constraintsUsed, card.constraintsGiven);
         } else {
@@ -180,7 +188,7 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
     if (!decision) continue;
     if (!progress.done.has(id)) {
       if (id !== currentId) {
-        trailProblems.push({ title: decision.title, state: "skipped", popup: unfinishedPopup(decision) });
+        trailProblems.push({ title: decision.title, state: "skipped", popup: unfinishedPopup(decision), cardIds: cardIdsFor(id) });
       }
     } else {
       trailProblems.push({
@@ -188,17 +196,18 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
         state: id === currentId ? "current" : progress.explained.has(id) ? "explained" : "finished",
         // A finished Problem that is run again stays highlighted as current but keeps its details.
         popup: detailsPopup(decision),
+        cardIds: cardIdsFor(id),
       });
     }
   }
   if (currentId !== null && !progress.done.has(currentId)) {
     const decision = decisions.get(currentId)!;
-    trailProblems.push({ title: decision.title, state: "current", popup: unfinishedPopup(decision) });
+    trailProblems.push({ title: decision.title, state: "current", popup: unfinishedPopup(decision), cardIds: cardIdsFor(currentId) });
   }
   const trail: TrailEntry[] = trailProblems.length === 0
     ? []
     : [
-        { title: map.rootTitle ?? ROOT_TITLE_FALLBACK, state: "root", popup: { kind: "text", text: map.rootProblem } },
+        { title: map.rootTitle ?? ROOT_TITLE_FALLBACK, state: "root", popup: { kind: "text", text: map.rootProblem }, cardIds: [] },
         ...trailProblems,
       ];
 

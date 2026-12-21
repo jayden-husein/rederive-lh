@@ -23,7 +23,7 @@ const BUILT_AT = "2026-11-20T10:00:00.000Z";
 const BUILT_MS = Date.parse(BUILT_AT);
 const REPO = { id: "r1", name: "tiny", kind: "local", source: "C:\\tiny", path: "C:\\tiny", openedAt: "2026-11-19T10:00:00.000Z" };
 const ROOT_TITLE = "Find pages by a word";
-const ROOT = { title: ROOT_TITLE, state: "root", popup: { kind: "text", text: "SECRET_ROOT_PROBLEM" } };
+const ROOT = { title: ROOT_TITLE, state: "root", popup: { kind: "text", text: "SECRET_ROOT_PROBLEM" }, cardIds: [] };
 
 const textPopup = (text: string) => ({ kind: "text" as const, text });
 const detailsPopup = (n: number, problem: string, files?: string[]) => ({
@@ -34,12 +34,20 @@ const detailsPopup = (n: number, problem: string, files?: string[]) => ({
   inThisCode: `SECRET_D${n}_IN_CODE`,
   files: files ?? [`SECRET_D${n}_FILE.c`],
 });
-const currentBox = (title: string, scene: string) => ({ title, state: "current", popup: textPopup(scene) });
-const skippedBox = (title: string, scene: string) => ({ title, state: "skipped", popup: textPopup(scene) });
-const doneBox = (title: string, state: "finished" | "explained" | "current", n: number, problem: string, files?: string[]) => ({
+const currentBox = (title: string, scene: string, cardIds: string[] = []) => ({ title, state: "current", popup: textPopup(scene), cardIds });
+const skippedBox = (title: string, scene: string, cardIds: string[] = []) => ({ title, state: "skipped", popup: textPopup(scene), cardIds });
+const doneBox = (
+  title: string,
+  state: "finished" | "explained" | "current",
+  n: number,
+  problem: string,
+  files?: string[],
+  cardIds: string[] = [],
+) => ({
   title,
   state,
   popup: detailsPopup(n, problem, files),
+  cardIds,
 });
 
 /** A finished map where every hidden field of every problem has its own unique text. */
@@ -331,22 +339,24 @@ test("a posed card makes its problem current, whether answered or not, and loadi
   });
   assert.deepEqual(await loaded.getPanel(), { repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] });
 
-  const posed = await setup({ messages: [cardMessage(BUILT_MS + 1000, "D1", 1)] });
+  const posedCard = cardMessage(BUILT_MS + 1000, "D1", 1);
+  const posed = await setup({ messages: [posedCard] });
   assert.deepEqual(await posed.getPanel(), {
     repoName: "tiny",
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    trail: [ROOT, currentBox("Problem title one", "Scene one")],
+    trail: [ROOT, currentBox("Problem title one", "Scene one", [questionIdOf(posedCard)])],
   });
 
-  const answered = await setup({ messages: [cardMessage(BUILT_MS + 1000, "D1", 1), oldAnswer(BUILT_MS + 2000)] });
+  const answeredCard = cardMessage(BUILT_MS + 1000, "D1", 1);
+  const answered = await setup({ messages: [answeredCard, oldAnswer(BUILT_MS + 2000)] });
   assert.deepEqual(await answered.getPanel(), {
     repoName: "tiny",
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    trail: [ROOT, currentBox("Problem title one", "Scene one")],
+    trail: [ROOT, currentBox("Problem title one", "Scene one", [questionIdOf(answeredCard)])],
   });
 });
 
@@ -364,10 +374,11 @@ test("constraints appear with the highest count used by the problem's cards sinc
   assert.deepEqual((await two.getPanel()).constraints, ["Visible constraint one", "SECRET_D1_CONSTRAINT_2"]);
 
   // A card for another problem resets the count to that card's constraints.
+  const nextCard = cardMessage(BUILT_MS + 2000, "D2", 1);
   const next = await setup({
     messages: [
       cardMessage(BUILT_MS + 1000, "D1", 2),
-      cardMessage(BUILT_MS + 2000, "D2", 1),
+      nextCard,
     ],
   });
   assert.deepEqual(await next.getPanel(), {
@@ -375,7 +386,7 @@ test("constraints appear with the highest count used by the problem's cards sinc
     problem: { title: "Second title", text: "Second scene" },
     constraints: ["Second constraint"],
     attempts: [],
-    trail: [ROOT, currentBox("Second title", "Second scene")],
+    trail: [ROOT, currentBox("Second title", "Second scene", [questionIdOf(nextCard)])],
   });
 });
 
@@ -522,7 +533,7 @@ test("a rebuild with keepProgress keeps matching log entries on the Trail", asyn
     skipSection("D2", "Second title");
   const { getPanel } = await setup({ tasks: [keepTask], log, messages: [] });
   assert.deepEqual((await getPanel()).trail, [
-    { title: "Rebuilt root", state: "root", popup: textPopup("SECRET_ROOT_PROBLEM") },
+    { title: "Rebuilt root", state: "root", popup: textPopup("SECRET_ROOT_PROBLEM"), cardIds: [] },
     doneBox("Problem title one", "explained", 1, "Problem text one"),
     skippedBox("Second title", "Second scene"),
   ]);
@@ -546,7 +557,7 @@ test("a repo switch follows the new repo's log and not both repos' Trails", asyn
   await call(OPERATIONS.startRederive, { chatId: "c1", source: other });
   const switched = await getPanel();
   assert.deepEqual(switched.trail, [
-    { title: "Other root title", state: "root", popup: textPopup("SECRET_ROOT_PROBLEM") },
+    { title: "Other root title", state: "root", popup: textPopup("SECRET_ROOT_PROBLEM"), cardIds: [] },
     doneBox("Other problem 2", "finished", 2, "Second text"),
   ]);
   const text = JSON.stringify(switched);
@@ -569,19 +580,23 @@ test("the Trail stays empty before the first Problem opens and after a fresh reb
 });
 
 test("a Problem opened and left without being logged or skipped is not on the Trail until it opens again", async () => {
-  const left = await setup({
-    messages: [cardMessage(BUILT_MS + 1000, "D1", 1), cardMessage(BUILT_MS + 2000, "D2", 1)],
-  });
-  assert.deepEqual((await left.getPanel()).trail, [ROOT, currentBox("Second title", "Second scene")]);
+  const leftCards = [cardMessage(BUILT_MS + 1000, "D1", 1), cardMessage(BUILT_MS + 2000, "D2", 1)];
+  const left = await setup({ messages: leftCards });
+  assert.deepEqual(
+    (await left.getPanel()).trail,
+    [ROOT, currentBox("Second title", "Second scene", [questionIdOf(leftCards[1]!)])],
+  );
 
-  const again = await setup({
-    messages: [
-      cardMessage(BUILT_MS + 1000, "D1", 1),
-      cardMessage(BUILT_MS + 2000, "D2", 1),
-      cardMessage(BUILT_MS + 3000, "D1", 1),
-    ],
-  });
-  assert.deepEqual((await again.getPanel()).trail, [ROOT, currentBox("Problem title one", "Scene one")]);
+  const againCards = [
+    cardMessage(BUILT_MS + 1000, "D1", 1),
+    cardMessage(BUILT_MS + 2000, "D2", 1),
+    cardMessage(BUILT_MS + 3000, "D1", 1),
+  ];
+  const again = await setup({ messages: againCards });
+  assert.deepEqual(
+    (await again.getPanel()).trail,
+    [ROOT, currentBox("Problem title one", "Scene one", [questionIdOf(againCards[0]!), questionIdOf(againCards[2]!)])],
+  );
 });
 
 test("a stored map without a root title still loads and its root box says The root problem", async () => {
@@ -592,7 +607,7 @@ test("a stored map without a root title still loads and its root box says The ro
     log: doneSection("D1", "Problem title one"),
   });
   assert.deepEqual((await getPanel()).trail, [
-    { title: "The root problem", state: "root", popup: textPopup("SECRET_ROOT_PROBLEM") },
+    { title: "The root problem", state: "root", popup: textPopup("SECRET_ROOT_PROBLEM"), cardIds: [] },
     doneBox("Problem title one", "finished", 1, "Problem text one"),
   ]);
 });
@@ -662,13 +677,14 @@ test("a skipped problem on the Trail moves to the end when it comes back; a fini
     skippedBox("Second title", "Second scene"),
   ]);
 
-  const current = await setup({ log: skippedLog, messages: [cardMessage(BUILT_MS + 1000, "D1", 1)] });
+  const currentCard = cardMessage(BUILT_MS + 1000, "D1", 1);
+  const current = await setup({ log: skippedLog, messages: [currentCard] });
   const currentResult = await current.getPanel();
   assert.equal(currentResult.problem?.title, "Problem title one");
   assert.deepEqual(currentResult.trail, [
     ROOT,
     skippedBox("Second title", "Second scene"),
-    currentBox("Problem title one", "Scene one"),
+    currentBox("Problem title one", "Scene one", [questionIdOf(currentCard)]),
   ]);
 
   const finished = await setup({ log: skippedLog + "\n" + doneSection("D1", "Problem title one") });
@@ -679,15 +695,16 @@ test("a skipped problem on the Trail moves to the end when it comes back; a fini
     doneBox("Problem title one", "finished", 1, "Problem text one"),
   ]);
 
+  const rerunCard = cardMessage(BUILT_MS + 1000, "D1", 1);
   const rerun = await setup({
     log: doneSection("D1", "Problem title one") + "\n" + doneSection("D2", "Second title"),
-    messages: [cardMessage(BUILT_MS + 1000, "D1", 1)],
+    messages: [rerunCard],
   });
   const rerunResult = await rerun.getPanel();
   assert.equal(rerunResult.problem?.title, "Problem title one");
   assert.deepEqual(rerunResult.trail, [
     ROOT,
-    doneBox("Problem title one", "current", 1, "Problem text one"),
+    doneBox("Problem title one", "current", 1, "Problem text one", undefined, [questionIdOf(rerunCard)]),
     doneBox("Second title", "finished", 2, "Second text"),
   ]);
 });
@@ -709,13 +726,14 @@ test("a map rebuilt after the repo was opened uses the later map build time", as
 });
 
 test("a first card with constraintsGiven 0 shows the problem and no constraints", async () => {
-  const { getPanel } = await setup({ messages: [cardMessage(BUILT_MS + 1000, "D1", 0)] });
+  const card = cardMessage(BUILT_MS + 1000, "D1", 0);
+  const { getPanel } = await setup({ messages: [card] });
   assert.deepEqual(await getPanel(), {
     repoName: "tiny",
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: [],
     attempts: [],
-    trail: [ROOT, currentBox("Problem title one", "Scene one")],
+    trail: [ROOT, currentBox("Problem title one", "Scene one", [questionIdOf(card)])],
   });
 });
 
@@ -733,16 +751,18 @@ test("pick cards make their problem current too", async () => {
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    trail: [ROOT, currentBox("Problem title one", "Scene one")],
+    trail: [ROOT, currentBox("Problem title one", "Scene one", [questionIdOf(pick)])],
   });
 });
 
 test("a skipped problem that comes back starts its constraints again", async () => {
+  const before = cardMessage(BUILT_MS + 1000, "D1", 2);
+  const after = cardMessage(BUILT_MS + 3000, "D1", 1);
   const { getPanel } = await setup({
     messages: [
-      cardMessage(BUILT_MS + 1000, "D1", 2),
+      before,
       toolResult(BUILT_MS + 2000, "rederive_skip_problem", { id: "D1", skipped: true, nextProblemId: "D2" }),
-      cardMessage(BUILT_MS + 3000, "D1", 1),
+      after,
     ],
   });
   assert.deepEqual(await getPanel(), {
@@ -750,7 +770,7 @@ test("a skipped problem that comes back starts its constraints again", async () 
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    trail: [ROOT, currentBox("Problem title one", "Scene one")],
+    trail: [ROOT, currentBox("Problem title one", "Scene one", [questionIdOf(before), questionIdOf(after)])],
   });
 });
 
@@ -785,7 +805,7 @@ test("malformed chat records skip that card and never throw", async () => {
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    trail: [ROOT, currentBox("Problem title one", "Scene one")],
+    trail: [ROOT, currentBox("Problem title one", "Scene one", [questionIdOf(good)])],
   });
 
   for (const record of [null, { messages: "not an array" }, 42]) {
@@ -896,7 +916,7 @@ test("a closed or unanswered card is not an attempt", async () => {
     problem: { title: "Problem title one", text: "Scene one" },
     constraints: ["Visible constraint one"],
     attempts: [],
-    trail: [ROOT, currentBox("Problem title one", "Scene one")],
+    trail: [ROOT, currentBox("Problem title one", "Scene one", [closedId, questionIdOf(unanswered)])],
   });
 });
 
@@ -1231,9 +1251,14 @@ test("the result never contains hidden map text, only allowed fields", async () 
   assert.deepEqual(result.problem, { title: map.decisions[0]!.title, text: map.decisions[0]!.scene });
   assert.deepEqual(result.constraints, [map.decisions[0]!.constraints[0]!.text]);
   assert.deepEqual(result.trail, [
-    { title: map.rootTitle, state: "root", popup: { kind: "text", text: map.rootProblem } },
-    { title: map.decisions[1]!.title, state: "skipped", popup: { kind: "text", text: map.decisions[1]!.scene } },
-    { title: map.decisions[0]!.title, state: "current", popup: { kind: "text", text: map.decisions[0]!.scene } },
+    { title: map.rootTitle, state: "root", popup: { kind: "text", text: map.rootProblem }, cardIds: [] },
+    { title: map.decisions[1]!.title, state: "skipped", popup: { kind: "text", text: map.decisions[1]!.scene }, cardIds: [] },
+    {
+      title: map.decisions[0]!.title,
+      state: "current",
+      popup: { kind: "text", text: map.decisions[0]!.scene },
+      cardIds: [visibleId, hiddenGradeId],
+    },
   ]);
   assert.equal(result.attempts.length, 2);
   for (const attempt of result.attempts) {
@@ -1241,7 +1266,7 @@ test("the result never contains hidden map text, only allowed fields", async () 
     assert.deepEqual(Object.keys(attempt.grade).sort(), ["badge", "detail", "tone"]);
   }
   for (const entry of result.trail) {
-    assert.deepEqual(Object.keys(entry).sort(), ["popup", "state", "title"]);
+    assert.deepEqual(Object.keys(entry).sort(), ["cardIds", "popup", "state", "title"]);
     assert.deepEqual(Object.keys(entry.popup).sort(), ["kind", "text"]);
   }
   assert.equal(result.attempts[0].id, hiddenGradeId);
@@ -1300,18 +1325,54 @@ test("an older map without Scene fields loads and uses Problem text in its popup
     Reflect.deleteProperty(d, "question");
   }
   Reflect.deleteProperty(old.decisions[1]!, "files");
+  const card = cardMessage(BUILT_MS + 1000, "D1", 1);
   const { getPanel } = await setup({
     map: old,
-    messages: [cardMessage(BUILT_MS + 1000, "D1", 1)],
+    messages: [card],
     log: doneSection("D2", "Second title") + "\n" + skipSection("D3", "SECRET_D3_TITLE"),
   });
   const result = await getPanel();
   assert.equal(result.problem?.title, "Problem title one");
   assert.equal(result.problem?.text, "Problem text one");
   assert.deepEqual(result.trail, [
-    { title: "The root problem", state: "root", popup: textPopup("SECRET_ROOT_PROBLEM") },
+    { title: "The root problem", state: "root", popup: textPopup("SECRET_ROOT_PROBLEM"), cardIds: [] },
     doneBox("Second title", "finished", 2, "Second text", []),
     skippedBox("SECRET_D3_TITLE", "SECRET_D3_PROBLEM"),
-    currentBox("Problem title one", "Problem text one"),
+    currentBox("Problem title one", "Problem text one", [questionIdOf(card)]),
+  ]);
+});
+
+test("Trail entries carry the question IDs of that Problem's cards in this chat, oldest first; the root has none", async () => {
+  const d2Card = cardMessage(BUILT_MS + 1000, "D2", 1, { questionId: "q-d2-1" });
+  const d1First = cardMessage(BUILT_MS + 2000, "D1", 1, { questionId: "q-d1-1" });
+  const d1Pick = cardMessage(BUILT_MS + 3000, "D1", 2, {
+    typeId: "rederive-pick",
+    questionId: "q-d1-2",
+    input: { question: "Pick one", payload: { problemId: "D1", constraintsGiven: 2, options: [{ letter: "A", text: "one" }] } },
+  });
+  const log = skipSection("D2", "Second title") + "\n" + doneSection("D3", "SECRET_D3_TITLE");
+  const { getPanel } = await setup({ messages: [d2Card, d1First, d1Pick], log });
+  assert.deepEqual((await getPanel()).trail, [
+    ROOT,
+    skippedBox("Second title", "Second scene", ["q-d2-1"]),
+    doneBox("SECRET_D3_TITLE", "finished", 3, "SECRET_D3_PROBLEM"),
+    currentBox("Problem title one", "Scene one", ["q-d1-1", "q-d1-2"]),
+  ]);
+
+  const oldCard = cardMessage(BUILT_MS - 5000, "D1", 1, { questionId: "q-old-map" });
+  const fresh = await setup({ messages: [oldCard, cardMessage(BUILT_MS + 1000, "D1", 1, { questionId: "q-new" })] });
+  assert.deepEqual((await fresh.getPanel()).trail, [ROOT, currentBox("Problem title one", "Scene one", ["q-new"])]);
+
+  const loggedCard = cardMessage(BUILT_MS + 1000, "D1", 1, { questionId: "q-logged" });
+  const logged = await setup({
+    messages: [
+      loggedCard,
+      toolResult(BUILT_MS + 2000, "rederive_log_problem", { id: "D1", skipped: false, nextProblemId: "D2" }),
+    ],
+    log: doneSection("D1", "Problem title one"),
+  });
+  assert.deepEqual((await logged.getPanel()).trail, [
+    ROOT,
+    doneBox("Problem title one", "finished", 1, "Problem text one", undefined, ["q-logged"]),
   ]);
 });
