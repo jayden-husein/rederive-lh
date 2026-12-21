@@ -7,6 +7,7 @@ import { after, test } from "node:test";
 import type { PluginBackendContext, PluginTaskSnapshot } from "learnharness-plugin-api";
 import { activate } from "../src/backend.ts";
 import { OPERATIONS, PANEL_REFRESH_TOPIC } from "../src/names.ts";
+import { repoId } from "../src/repo.ts";
 import { removeDir, succeededTask, tempDir } from "./helpers.ts";
 
 const dirs: string[] = [];
@@ -399,6 +400,67 @@ test("a finished or skipped Problem sits where its latest log entry puts it", as
     { title: "SECRET_D3_TITLE", state: "skipped" },
     { title: "Problem title one", state: "finished" },
   ]);
+});
+
+test("re-skipping a Problem moves it to the end of the Trail", async () => {
+  const log =
+    skipSection("D1", "Problem title one") + "\n" +
+    skipSection("D2", "Second title") + "\n" +
+    skipSection("D1", "Problem title one");
+  const { getPanel } = await setup({ log });
+  assert.deepEqual((await getPanel()).trail, [
+    ROOT,
+    { title: "Second title", state: "skipped" },
+    { title: "Problem title one", state: "skipped" },
+  ]);
+});
+
+test("a rebuild with keepProgress keeps matching log entries on the Trail", async () => {
+  const built = hiddenMap();
+  const task = succeededTask("t2", REPO.id, "2026-11-21T10:00:00.000Z", {
+    rootTitle: "Rebuilt root",
+    rootProblem: built.rootProblem,
+    decisions: built.decisions,
+  });
+  const keepTask = {
+    ...task,
+    input: { ...(task.input as Record<string, unknown>), keepProgress: true },
+  } as PluginTaskSnapshot;
+  const log =
+    doneSection("D1", "Problem title one", ["how: explained to them, not derived"]) + "\n" +
+    skipSection("D2", "Second title");
+  const { getPanel } = await setup({ tasks: [keepTask], log, messages: [] });
+  assert.deepEqual((await getPanel()).trail, [
+    { title: "Rebuilt root", state: "root" },
+    { title: "Problem title one", state: "explained" },
+    { title: "Second title", state: "skipped" },
+  ]);
+});
+
+test("a repo switch follows the new repo's log and not both repos' Trails", async () => {
+  const { getPanel, call, dataDirectory } = await setup({ log: doneSection("D1", "Problem title one") });
+  assert.deepEqual((await getPanel()).trail, [ROOT, { title: "Problem title one", state: "finished" }]);
+
+  const other = temp("other-repo");
+  const rid = repoId({ kind: "local", path: other });
+  const otherMap = hiddenMap();
+  const repoDir = join(dataDirectory, "repos", rid);
+  mkdirSync(repoDir, { recursive: true });
+  writeFileSync(join(repoDir, "map.json"), JSON.stringify({
+    ...otherMap,
+    rootTitle: "Other root title",
+    decisions: otherMap.decisions.map((d, i) => ({ ...d, title: `Other problem ${i + 1}` })),
+  }));
+  writeFileSync(join(repoDir, "log.md"), doneSection("D2", "Other problem 2"));
+  await call(OPERATIONS.startRederive, { chatId: "c1", source: other });
+  const switched = await getPanel();
+  assert.deepEqual(switched.trail, [
+    { title: "Other root title", state: "root" },
+    { title: "Other problem 2", state: "finished" },
+  ]);
+  const text = JSON.stringify(switched);
+  assert.equal(text.includes("Problem title one"), false);
+  assert.equal(text.includes(ROOT_TITLE), false);
 });
 
 test("the Trail stays empty before the first Problem opens and after a fresh rebuild", async () => {

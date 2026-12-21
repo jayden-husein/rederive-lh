@@ -115,7 +115,11 @@ export interface PanelView {
   constraints: string[];
   /** The current problem's attempts, newest first. */
   attempts: PanelAttempt[];
-  /** The root first when there is any Problem entry, then Problems in log order; a current one is last unless it is finished. */
+  /**
+   * The Trail: the root first when there is any Problem entry, then each finished or
+   * skipped Problem where its latest log entry puts it. The current Problem is last,
+   * unless it was already finished, when it keeps its place.
+   */
   trail: TrailEntry[];
 }
 

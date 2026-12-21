@@ -11,7 +11,7 @@ import {
   type Confidence,
 } from "./design-card.ts";
 import type { ReadyCourse } from "./map-store.ts";
-import { emptyPanel, TOOL_NAMES, type PanelAttempt, type PanelView, type TrailEntry, type TrailState } from "./names.ts";
+import { emptyPanel, TOOL_NAMES, type PanelAttempt, type PanelView, type TrailEntry } from "./names.ts";
 
 const PLUGIN_ID = "rederive-lh";
 const ROOT_TITLE_FALLBACK = "The root problem";
@@ -161,19 +161,17 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
     }
   }
 
-  // Each logged Problem sits where its latest entry puts it; a skipped one that came
-  // back is the current Problem and goes last, while a finished one run again keeps its place.
-  const trailProblems: { title: string; state: Exclude<TrailState, "root"> }[] = [];
+  const trailProblems: TrailEntry[] = [];
   for (const id of progress.order) {
     const logged = decisions.get(id);
     if (!logged) continue;
-    if (progress.done.has(id)) {
+    if (!progress.done.has(id)) {
+      if (id !== currentId) trailProblems.push({ title: logged.title, state: "skipped" });
+    } else {
       trailProblems.push({
         title: logged.title,
         state: id === currentId ? "current" : progress.explained.has(id) ? "explained" : "finished",
       });
-    } else if (progress.skipped.includes(id) && id !== currentId) {
-      trailProblems.push({ title: logged.title, state: "skipped" });
     }
   }
   if (currentId !== null && !progress.done.has(currentId)) {

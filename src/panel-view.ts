@@ -92,15 +92,17 @@ function trailSection(doc: Document, entries: TrailEntry[]): HTMLElement {
     s.append(muted(doc, "Nothing on the trail yet."));
     return s;
   }
-  const list = doc.createElement("div");
+  const list = doc.createElement("ol");
   list.className = "rederive-panel-trail";
   entries.forEach((entry, index) => {
+    const item = doc.createElement("li");
+    item.className = "rederive-panel-trail-item";
     if (index > 0) {
       const arrow = doc.createElement("span");
       arrow.className = "rederive-panel-trail-arrow";
       arrow.setAttribute("aria-hidden", "true");
       arrow.textContent = "↓";
-      list.append(arrow);
+      item.append(arrow);
     }
     const box = doc.createElement("div");
     box.className = "rederive-panel-trail-entry";
@@ -110,9 +112,10 @@ function trailSection(doc: Document, entries: TrailEntry[]): HTMLElement {
     title.textContent = entry.title;
     const state = doc.createElement("span");
     state.className = "rederive-panel-trail-state";
-    state.textContent = entry.state;
+    state.textContent = entry.state === "root" ? "root problem" : entry.state;
     box.append(title, state);
-    list.append(box);
+    item.append(box);
+    list.append(item);
   });
   s.append(list);
   return s;

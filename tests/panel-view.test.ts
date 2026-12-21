@@ -584,6 +584,10 @@ test("the Trail renders in order, joins boxes with arrows and gives every state 
   assert.ok(text.indexOf("Second done") < text.indexOf("First skipped"));
   assert.ok(text.indexOf("First skipped") < text.indexOf("Now"));
 
+  const list = container.findAll("ol").find((o) => o.className === "rederive-panel-trail");
+  assert.ok(list, "the Trail is an ordered list");
+  assert.equal(list.children.length, trail.length);
+  assert.ok(list.children.every((item) => item.tagName === "li" && item.className === "rederive-panel-trail-item"));
   const boxes = container.findAll("div").filter((d) => d.className === "rederive-panel-trail-entry");
   assert.equal(boxes.length, 5);
   assert.deepEqual(boxes.map((b) => b.getAttribute("data-state")), trail.map((entry) => entry.state));
@@ -593,7 +597,7 @@ test("the Trail renders in order, joins boxes with arrows and gives every state 
     assert.ok(title && state, "each box has a title and its state in words");
   }
   const states = container.findAll("span").filter((s) => s.className === "rederive-panel-trail-state");
-  assert.deepEqual(states.map((s) => s.textContent), ["root", "finished", "explained", "skipped", "current"]);
+  assert.deepEqual(states.map((s) => s.textContent), ["root problem", "finished", "explained", "skipped", "current"]);
   const arrows = container.findAll("span").filter((s) => s.className === "rederive-panel-trail-arrow");
   assert.equal(arrows.length, 4);
   assert.ok(arrows.every((a) => a.textContent === "↓" && a.getAttribute("aria-hidden") === "true"));
@@ -858,14 +862,18 @@ test("panel styles use host theme tokens, one column and wrapping", () => {
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*background:\s*var\(--background/);
   assert.match(block, /\.rederive-panel-trail\s*\{[^}]*display:\s*flex/);
   assert.match(block, /\.rederive-panel-trail\s*\{[^}]*flex-direction:\s*column/);
+  assert.match(block, /\.rederive-panel-trail-item\s*\{[^}]*min-width:\s*0/);
   assert.match(block, /\.rederive-panel-trail-entry\s*\{[^}]*min-width:\s*0/);
-  assert.match(block, /\.rederive-panel-trail-entry\s*\{[^}]*box-sizing:\s*border-box/);
   assert.match(block, /\.rederive-panel-trail-entry\s*\{[^}]*border:\s*1px solid var\(--border/);
   assert.match(block, /\.rederive-panel-trail-entry\[data-state="current"\][^}]*background:\s*var\(--muted/);
   assert.match(block, /\.rederive-panel-trail-entry\[data-state="current"\][^}]*border-color:\s*var\(--primary/);
-  assert.match(block, /\.rederive-panel-trail-entry\[data-state="skipped"\][^}]*opacity/);
+  assert.match(block, /\.rederive-panel-trail-entry\[data-state="skipped"\][^}]*border-color:\s*color-mix/);
+  assert.doesNotMatch(block, /\.rederive-panel-trail-entry\[data-state="skipped"\]\s*\{[^}]*opacity/);
+  assert.match(block, /\.rederive-panel-trail-entry\[data-state="skipped"\]\s+\.rederive-panel-trail-title\s*\{[^}]*opacity:\s*0\.6/);
   assert.match(block, /\.rederive-panel-trail-title\s*\{[^}]*overflow-wrap:\s*anywhere/);
   assert.match(block, /\.rederive-panel-trail-state\s*\{[^}]*color:\s*var\(--muted-foreground/);
+  assert.doesNotMatch(block, /\.rederive-panel-trail-entry\s*\{[^}]*color:\s*inherit/);
+  assert.doesNotMatch(block, /\.rederive-panel-trail-entry\s*\{[^}]*max-width:\s*100%/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*flex-direction:\s*row/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*flex-wrap:\s*wrap/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*gap:/);

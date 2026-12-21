@@ -178,6 +178,7 @@ export function renderMapMarkdown(map: StoredMap): string {
   const lines = [
     "# Decision map",
     `repo: ${map.repoName} | built from: ${map.builtFrom ?? "no git"} | date: ${map.builtAt.slice(0, 10)}`,
+    ...(map.rootTitle ? [`root title: ${map.rootTitle}`] : []),
     `root problem: ${map.rootProblem}`,
   ];
   for (const d of map.decisions) {

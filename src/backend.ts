@@ -220,8 +220,8 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
     return { repoName: repo.name, ...(await maps.logView(repo.id)) };
   });
 
-  // The side panel: the current problem, constraints, attempts and finished/skipped lists.
-  // Building maps and repos without a ready map show no problem or lists; the result is built field by field.
+  // The side panel: the current problem, constraints, attempts and the Trail.
+  // Building maps and repos without a ready map show no problem or Trail; the result is built field by field.
   ctx.handle(OPERATIONS.getPanel, async (input): Promise<PanelView> => {
     const chatId = parseChatId(input);
     const state = await store.getChat(chatId);
