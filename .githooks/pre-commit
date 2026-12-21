@@ -4,5 +4,10 @@
 # Git sets GIT_INDEX_FILE etc. for hooks; the tests build temp repos with git,
 # so clear them or those repos would write into this repo's index.
 unset GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_PREFIX GIT_OBJECT_DIRECTORY GIT_ALTERNATE_OBJECT_DIRECTORIES
+# Both run at the same time; the commit needs both to pass.
+npm run typecheck --silent &
+typecheck=$!
 # Dot reporter: one character per test; failures still print in full.
-npm run typecheck --silent && exec node --test --test-reporter=dot "tests/**/*.test.ts"
+node --test --test-reporter=dot "tests/**/*.test.ts"
+tests=$?
+wait "$typecheck" && [ "$tests" -eq 0 ]

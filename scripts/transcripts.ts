@@ -2,13 +2,28 @@
 // transcript.ts prints one, routing-report.ts scores the routing eval, leak-check.ts
 // looks for design answers shown too early. Chats live in <learning data>/chats.
 import { readdir, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
-/** This project's root folder (the installed plugin folder). */
+/** This project's root folder. */
 export const PROJECT_ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
-/** <learning data>/chats: two levels above <plugins>/rederive-lh. */
-export const DEFAULT_CHATS_DIR = resolve(PROJECT_ROOT, "..", "..", "chats");
+/** LearnHarness's learning data folder: data/ in its Electron user-data folder. */
+export function learningDataDir(platform: NodeJS.Platform, env: NodeJS.ProcessEnv, home: string): string {
+  const appData =
+    platform === "win32"
+      ? env.APPDATA || join(home, "AppData", "Roaming")
+      : platform === "darwin"
+        ? join(home, "Library", "Application Support")
+        : env.XDG_CONFIG_HOME || join(home, ".config");
+  return join(appData, "LearnHarness", "data");
+}
+export const DEFAULT_CHATS_DIR = join(learningDataDir(process.platform, process.env, homedir()), "chats");
+
+/** The installed plugin's own data (sessions, maps, logs) in the same learning data as a chats folder. */
+export function pluginDataDir(chatsDir: string): string {
+  return resolve(chatsDir, "..", "plugins", "rederive-lh", "data");
+}
 
 // Transcript shapes, as far as the scripts read them (LearnHarness chat JSON, version 2).
 export interface Part {

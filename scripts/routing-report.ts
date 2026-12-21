@@ -1,6 +1,6 @@
 // Scores the routing eval from LearnHarness chat transcripts (read-only).
 // Usage: npm run routing-report -- [--since <ISO time>] [--chats <chats folder>]
-// The chats folder defaults to <learning data>/chats, two levels above this plugin.
+// The chats folder defaults to the installed LearnHarness's.
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { parseArgs } from "node:util";
