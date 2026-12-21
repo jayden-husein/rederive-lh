@@ -2,8 +2,8 @@
 // learner's attempts, the Trail, and the log dialog button. All text is plain text,
 // styled with host theme tokens in one column.
 import type {
+  PluginDialogProps,
   PluginFrontendContext,
-  PluginPopoverProps,
   PluginSidePanelContext,
   PluginWidgetHandle,
 } from "learnharness-plugin-api";
@@ -39,7 +39,8 @@ interface RenderState {
   trailList: HTMLOListElement | null;
   trailEmpty: HTMLElement | null;
   trailItems: RenderedTrail[];
-  popover: { anchor: HTMLButtonElement; handle: PluginWidgetHandle<PluginPopoverProps> } | null;
+  dialog: { rendered: RenderedTrail; handle: PluginWidgetHandle<PluginDialogProps> } | null;
+  repoName: string | null;
 }
 
 function muted(doc: Document, text: string): HTMLElement {
@@ -133,10 +134,14 @@ function popupText(doc: Document, value: string): HTMLElement {
   return p;
 }
 
-// The host renders popover content in a portal outside the panel, so its styles are not nested here.
-function popupContent(doc: Document, popup: TrailPopup, onGo: (() => void) | null): HTMLElement {
+// The host renders dialog content in a portal outside the panel, so its styles are top-level.
+function popupContent(doc: Document, title: string, popup: TrailPopup, onGo: (() => void) | null): HTMLElement {
   const root = doc.createElement("div");
   root.className = "rederive-popup";
+  const heading = doc.createElement("h2");
+  heading.className = "rederive-popup-title";
+  heading.textContent = title;
+  root.append(heading);
   const addGo = () => {
     if (!onGo) return;
     const button = doc.createElement("button");
@@ -178,33 +183,34 @@ function popupContent(doc: Document, popup: TrailPopup, onGo: (() => void) | nul
 }
 
 function trailKey(entry: TrailEntry): string {
-  // Card IDs are left out so a new card for the same Problem keeps its box and open popup.
+  // Card IDs are left out so a new card for the same Problem keeps its box and open dialog.
   return JSON.stringify({ title: entry.title, state: entry.state, popup: entry.popup });
 }
 
-function disposeTrailPopover(state: RenderState): void {
-  state.popover?.handle.dispose();
-  state.popover = null;
+function disposeTrailDialog(state: RenderState): void {
+  const open = state.dialog;
+  if (!open) return;
+  state.dialog = null;
+  open.handle.dispose();
 }
 
 function resetTrail(state: RenderState): void {
-  disposeTrailPopover(state);
+  disposeTrailDialog(state);
   state.trailSection = null;
   state.trailList = null;
   state.trailEmpty = null;
   state.trailItems = [];
 }
 
-function openTrailPopover(
+function openTrailDialog(
   ctx: PluginFrontendContext,
   signal: AbortSignal,
   rendered: RenderedTrail,
   state: RenderState,
 ): void {
-  const previous = state.popover;
-  if (previous && previous.anchor !== rendered.button) disposeTrailPopover(state);
-  const handle = ctx.ui.openPopover(
-    rendered.button,
+  if (state.dialog) return;
+  let handle: PluginWidgetHandle<PluginDialogProps>;
+  handle = ctx.ui.openDialog(
     {
       title: rendered.entry.title,
       content: (container) => {
@@ -212,24 +218,20 @@ function openTrailPopover(
         const go = oldestCardOnPage(rendered.entry.cardIds) === null
           ? null
           : () => {
-              disposeTrailPopover(state);
+              disposeTrailDialog(state);
               const target = oldestCardOnPage(rendered.entry.cardIds);
               if (target) goToCard(target, signal);
             };
-        container.replaceChildren(popupContent(doc, rendered.entry.popup, go));
+        container.replaceChildren(popupContent(doc, rendered.entry.title, rendered.entry.popup, go));
         return () => container.replaceChildren();
       },
       onClose: () => {
-        if (state.popover?.anchor === rendered.button) state.popover = null;
+        if (state.dialog?.handle === handle) state.dialog = null;
       },
     },
     { signal },
   );
-  // A repeated call on the same anchor makes the host close the open popup and return an
-  // inert handle; that popup's onClose has already cleared state.popover.
-  if (state.popover !== null || previous?.anchor !== rendered.button) {
-    state.popover = { anchor: rendered.button, handle };
-  }
+  state.dialog = { rendered, handle };
 }
 
 function createTrailItem(
@@ -256,7 +258,7 @@ function createTrailItem(
   button.append(title, stateText);
   item.append(button);
   const rendered: RenderedTrail = { key, entry, item, arrow: null, button };
-  button.addEventListener("click", () => openTrailPopover(ctx, signal, rendered, state));
+  button.addEventListener("click", () => openTrailDialog(ctx, signal, rendered, state));
   return rendered;
 }
 
@@ -270,7 +272,7 @@ function updateTrail(
   if (!state.trailSection) state.trailSection = section(doc, "Trail");
   const trailSectionEl = state.trailSection;
   if (entries.length === 0) {
-    disposeTrailPopover(state);
+    disposeTrailDialog(state);
     state.trailItems = [];
     if (state.trailList) {
       state.trailList.remove();
@@ -302,7 +304,7 @@ function updateTrail(
     next.push(rendered);
   }
   for (const old of pool) {
-    if (state.popover?.anchor === old.button) disposeTrailPopover(state);
+    if (state.dialog?.rendered === old) disposeTrailDialog(state);
     old.item.remove();
   }
   state.trailItems = next;
@@ -369,7 +371,7 @@ function renderView(
   }
 
   const trail = updateTrail(doc, view.trail, ctx, signal, state);
-  // Keep the persistent Trail subtree attached so an open popover's anchor is not detached.
+  // Keep the persistent Trail subtree attached so unchanged boxes stay in place across refreshes.
   if (!content.contains(trail)) {
     content.replaceChildren(current, constraints, attemptsSection, trail);
   } else {
@@ -484,7 +486,8 @@ function mountPanel(
     trailList: null,
     trailEmpty: null,
     trailItems: [],
-    popover: null,
+    dialog: null,
+    repoName: null,
   };
 
   const doc = container.ownerDocument;
@@ -523,6 +526,8 @@ function mountPanel(
     try {
       const view = await ctx.call<PanelView>(OPERATIONS.getPanel, { chatId });
       if (signal.aborted || disposed || id !== requestId) return;
+      if (view.repoName !== state.repoName) disposeTrailDialog(state);
+      state.repoName = view.repoName;
       if (view.repoName === null) {
         resetTrail(state);
         content.replaceChildren();
@@ -564,7 +569,7 @@ function mountPanel(
     offEvent();
     offNotification();
     offResync();
-    disposeTrailPopover(state);
+    disposeTrailDialog(state);
     startMain.dispose();
     startFooter.dispose();
     logButton.dispose();

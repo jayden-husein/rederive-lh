@@ -32,10 +32,8 @@ interface PendingPanelCall {
   reject: (error: Error) => void;
 }
 
-interface OpenedPopover {
-  anchor: FakeElement;
+interface OpenedDialog {
   props: any;
-  options: unknown;
   active: boolean;
   disposed: number;
 }
@@ -58,9 +56,7 @@ function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {})
   const startCalls: PendingPanelCall[] = [];
   const settingsRows: { rows: PluginSettingsRow[] }[] = [];
   const buttons: { element: FakeElement; label: string; variant?: string; size?: string; disposed: number }[] = [];
-  const dialogs: { props: any; disposed: number }[] = [];
-  const popovers: OpenedPopover[] = [];
-  const activePopovers = new Map<FakeElement, OpenedPopover>();
+  const dialogs: OpenedDialog[] = [];
   const ctx = {
     signal: new AbortController().signal,
     call: (operation: string, input?: unknown) => {
@@ -154,30 +150,14 @@ function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {})
         };
       },
       openDialog: (props: any) => {
-        const entry = { props, disposed: 0 };
+        const entry: OpenedDialog = { props, active: true, disposed: 0 };
         dialogs.push(entry);
-        return { update: () => undefined, dispose: () => void entry.disposed++ };
-      },
-      openPopover: (anchor: FakeElement, props: any, options: unknown) => {
-        const existing = activePopovers.get(anchor);
-        if (existing) {
-          activePopovers.delete(anchor);
-          existing.active = false;
-          if (typeof existing.props.onClose === "function") existing.props.onClose();
-          return { update: () => undefined, dispose: () => undefined };
-        }
-        const entry: OpenedPopover = { anchor, props, options, active: true, disposed: 0 };
-        popovers.push(entry);
-        activePopovers.set(anchor, entry);
         return {
-          update: (next: any) => {
-            if (entry.active) entry.props = { ...entry.props, ...next };
-          },
+          update: () => undefined,
           dispose: () => {
             if (entry.disposed) return;
             entry.disposed++;
             entry.active = false;
-            if (activePopovers.get(anchor) === entry) activePopovers.delete(anchor);
           },
         };
       },
@@ -212,18 +192,11 @@ function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {})
   const fireResync = () => {
     for (const listener of [...resyncListeners]) listener();
   };
-  /** Simulate the host closing an open popup: Escape, outside click or repeated call on its anchor. */
-  const hostClosePopover = (entry: OpenedPopover) => {
+  /** Simulate the host closing an open dialog: its X, Escape or a backdrop click. */
+  const hostCloseDialog = (entry: OpenedDialog) => {
     if (!entry.active) return;
     entry.active = false;
-    if (activePopovers.get(entry.anchor) === entry) activePopovers.delete(entry.anchor);
     if (typeof entry.props.onClose === "function") entry.props.onClose();
-  };
-  /** Simulate the host expiring a popup silently because its anchor was hidden; onClose is not called. */
-  const hostExpirePopover = (entry: OpenedPopover) => {
-    if (!entry.active) return;
-    entry.active = false;
-    if (activePopovers.get(entry.anchor) === entry) activePopovers.delete(entry.anchor);
   };
   return {
     panel,
@@ -236,13 +209,11 @@ function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {})
     settingsRows,
     buttons,
     dialogs,
-    popovers,
     mount,
     fireAppEvent,
     fireNotification,
     fireResync,
-    hostClosePopover,
-    hostExpirePopover,
+    hostCloseDialog,
     appListeners,
     notificationListeners,
     resyncListeners,
@@ -689,11 +660,11 @@ test("the Trail renders in order, joins boxes with arrows and gives every state 
 const trailButtonsOf = (container: FakeElement): FakeElement[] =>
   container.findAll("button").filter((b) => b.className === "rederive-panel-trail-entry");
 
-test("clicking a Trail box opens the host popover with no close button and each state's plain text", async () => {
+test("clicking a Trail box opens a centered dialog with the entry title and each state's plain-text content", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
   const trail = [
-    { title: "Root", state: "root", popup: textPopup("<b>Root problem</b>"), cardIds: [] },
+    { title: "<b>Root</b>", state: "root", popup: textPopup("<b>Root problem</b>"), cardIds: [] },
     {
       title: "Finished",
       state: "finished",
@@ -722,20 +693,24 @@ test("clicking a Trail box opens the host popover with no close button and each 
 
   for (let i = 0; i < trail.length; i++) {
     boxes[i]!.fire("click");
-    const popover = app.popovers.at(-1)!;
-    assert.equal(popover.anchor, boxes[i], "the popover is anchored to the clicked box");
-    assert.equal(popover.props.title, trail[i]!.title);
-    assert.equal(typeof popover.props.content, "function");
+    const dialog = app.dialogs.at(-1)!;
+    assert.equal(dialog.props.title, trail[i]!.title, "the accessible title is the entry title");
+    assert.equal(typeof dialog.props.content, "function");
     const popupContainer = new FakeDocument().createElement("div");
-    const cleanup = popover.props.content(popupContainer, new AbortController().signal);
-    assert.equal(popupContainer.findAll("button").length, 0, "the popup has no close button");
+    const cleanup = dialog.props.content(popupContainer, new AbortController().signal);
+    const heading = popupContainer.findAll("h2").find((h) => h.className === "rederive-popup-title");
+    assert.ok(heading, "the content has a visible title");
+    assert.equal(heading!.textContent, trail[i]!.title, "the visible title is the entry title as plain text");
+    assert.equal(popupContainer.findAll("button").length, 0, "the plugin adds no close button; the host owns it");
     const text = collectText(popupContainer);
     const popup = trail[i]!.popup;
     if (popup.kind === "text") {
-      assert.equal(text.trim(), popup.text, "a root, skipped or current popup shows only its text");
+      const paragraphs = popupContainer.findAll("p").map((p) => p.textContent);
+      assert.deepEqual(paragraphs, [popup.text], "a root, skipped or current dialog shows only its title and text");
+      assert.equal(popupContainer.findAll("span").filter((s) => s.className === "rederive-popup-label").length, 0);
     } else {
       for (const value of [popup.problem, popup.technique, popup.definition, popup.inThisCode, ...popup.files]) {
-        assert.ok(text.includes(value), `the popup shows ${value}`);
+        assert.ok(text.includes(value), `the dialog shows ${value}`);
       }
       assert.deepEqual(popupContainer.findAll("li").map((li) => li.textContent), popup.files);
     }
@@ -743,10 +718,9 @@ test("clicking a Trail box opens the host popover with no close button and each 
     assert.equal(popupContainer.findAll("i").length, 0);
     assert.equal(popupContainer.findAll("img").length, 0);
     if (typeof cleanup === "function") cleanup();
+    app.hostCloseDialog(dialog);
   }
-  assert.equal(app.popovers.length, trail.length);
-  assert.ok(app.popovers.slice(0, -1).every((p) => !p.active && p.disposed === 1), "opening another box replaces the previous popup");
-  assert.equal(app.popovers.at(-1)!.active, true);
+  assert.equal(app.dialogs.length, trail.length, "each click opens its own dialog after the host closes the last");
 });
 
 const ONE_ROOT_VIEW = {
@@ -757,7 +731,7 @@ const ONE_ROOT_VIEW = {
   trail: [{ title: "Root", state: "root", popup: textPopup("root text"), cardIds: [] }],
 };
 
-test("clicking the same Trail box closes it, and clicking a box never scrolls or focuses the panel itself", async () => {
+test("clicking a Trail box opens one dialog without scrolling or focusing the panel, and a second click does not stack it", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
   app.panelCalls[0]!.resolve(ONE_ROOT_VIEW);
@@ -765,82 +739,75 @@ test("clicking the same Trail box closes it, and clicking a box never scrolls or
   const box = trailButtonsOf(container)[0]!;
   container.scrollTop = 120;
   box.fire("click");
-  assert.equal(app.popovers.length, 1);
-  assert.equal(app.popovers[0]!.active, true);
-  assert.equal(container.scrollTop, 120, "opening a popup does not scroll the panel or chat");
+  assert.equal(app.dialogs.length, 1);
+  assert.equal(app.dialogs[0]!.active, true);
+  assert.equal(container.scrollTop, 120, "opening a dialog does not scroll the panel or chat");
   assert.equal(box.focusOptions, null, "the plugin does not move focus itself");
 
   box.fire("click");
-  assert.equal(app.popovers.length, 1, "clicking the same box does not open a second popover");
-  assert.equal(app.popovers[0]!.active, false);
+  assert.equal(app.dialogs.length, 1, "an open dialog is not stacked or replaced");
+  assert.equal(app.dialogs[0]!.active, true);
   assert.equal(container.scrollTop, 120);
 });
 
-test("after the host closes the popup (Escape or outside click), the same box opens it again", async () => {
+test("after the host closes the dialog (X, Escape or backdrop click), the same box opens it again", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
   app.panelCalls[0]!.resolve(ONE_ROOT_VIEW);
   await settle();
   const box = trailButtonsOf(container)[0]!;
   box.fire("click");
-  assert.equal(app.popovers.length, 1);
-  const first = app.popovers[0]!;
-  app.hostClosePopover(first);
+  assert.equal(app.dialogs.length, 1);
+  const first = app.dialogs[0]!;
+  app.hostCloseDialog(first);
   assert.equal(first.active, false);
 
   box.fire("click");
-  assert.equal(app.popovers.length, 2, "the same box opens a fresh popover after onClose");
-  const second = app.popovers[1]!;
-  assert.equal(second.anchor, box);
+  assert.equal(app.dialogs.length, 2, "the same box opens a fresh dialog after onClose");
+  const second = app.dialogs[1]!;
   assert.equal(second.active, true);
 });
 
-test("after the host expires a popup silently, the first click on the same box opens a new popup", async () => {
-  const app = activateFrontend();
-  const { container } = app.mount("c1");
-  app.panelCalls[0]!.resolve(ONE_ROOT_VIEW);
-  await settle();
-  const box = trailButtonsOf(container)[0]!;
-  box.fire("click");
-  assert.equal(app.popovers.length, 1);
-  const first = app.popovers[0]!;
-  app.hostExpirePopover(first);
-  assert.equal(first.active, false);
-
-  box.fire("click");
-  assert.equal(app.popovers.length, 2, "the first click after a silent close opens a popup");
-  const second = app.popovers[1]!;
-  assert.equal(second.anchor, box);
-  assert.equal(second.active, true);
-});
-
-test("an open popup is disposed on unmount and when the repo goes away", async () => {
+test("an open dialog is disposed on unmount and when the repo goes away or changes", async () => {
   const unmountApp = activateFrontend();
   const mounted = unmountApp.mount("c1");
   unmountApp.panelCalls[0]!.resolve(ONE_ROOT_VIEW);
   await settle();
   trailButtonsOf(mounted.container)[0]!.fire("click");
-  assert.equal(unmountApp.popovers.length, 1);
-  const unmountPopover = unmountApp.popovers[0]!;
+  assert.equal(unmountApp.dialogs.length, 1);
+  const unmountDialog = unmountApp.dialogs[0]!;
   mounted.cleanup?.();
-  assert.equal(unmountPopover.disposed, 1);
-  assert.equal(unmountPopover.active, false);
+  assert.equal(unmountDialog.disposed, 1);
+  assert.equal(unmountDialog.active, false);
 
   const repoApp = activateFrontend();
   const { container } = repoApp.mount("c1");
   repoApp.panelCalls[0]!.resolve(ONE_ROOT_VIEW);
   await settle();
   trailButtonsOf(container)[0]!.fire("click");
-  assert.equal(repoApp.popovers.length, 1);
-  const repoPopover = repoApp.popovers[0]!;
+  assert.equal(repoApp.dialogs.length, 1);
+  const repoDialog = repoApp.dialogs[0]!;
   repoApp.fireAppEvent({ type: "record-changed", chatId: "c1" });
   repoApp.panelCalls[1]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], trail: [] });
   await settle();
-  assert.equal(repoPopover.disposed, 1);
-  assert.equal(repoPopover.active, false);
+  assert.equal(repoDialog.disposed, 1);
+  assert.equal(repoDialog.active, false);
+
+  const switchApp = activateFrontend();
+  const switched = switchApp.mount("c1");
+  switchApp.panelCalls[0]!.resolve(ONE_ROOT_VIEW);
+  await settle();
+  trailButtonsOf(switched.container)[0]!.fire("click");
+  const switchDialog = switchApp.dialogs[0]!;
+  switchApp.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  switchApp.panelCalls[1]!.resolve({ ...ONE_ROOT_VIEW, repoName: "other" });
+  await settle();
+  assert.equal(switchDialog.disposed, 1, "switching repos closes the open dialog");
+  assert.equal(switchDialog.active, false);
+  switched.cleanup?.();
 });
 
-test("an open popup survives a panel refresh when its entry hasn't changed; a changed entry replaces its box", async () => {
+test("an open dialog survives a panel refresh when its entry hasn't changed; a changed entry replaces its box", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
   const root = { title: "Root", state: "root", popup: textPopup("root text"), cardIds: [] };
@@ -850,8 +817,8 @@ test("an open popup survives a panel refresh when its entry hasn't changed; a ch
   const before = trailButtonsOf(container);
   const openBox = before[1]!;
   openBox.fire("click");
-  assert.equal(app.popovers.length, 1);
-  const popover = app.popovers[0]!;
+  assert.equal(app.dialogs.length, 1);
+  const dialog = app.dialogs[0]!;
 
   app.fireAppEvent({ type: "record-changed", chatId: "c1" });
   app.panelCalls[1]!.resolve({
@@ -867,8 +834,9 @@ test("an open popup survives a panel refresh when its entry hasn't changed; a ch
   assert.equal(after[0], before[0], "the unchanged root box stays attached");
   assert.equal(after[1], openBox, "the unchanged box stays attached across refresh");
   assert.ok(container.contains(openBox));
-  assert.equal(popover.disposed, 0, "the open popover is not disposed by a refresh");
-  assert.equal(popover.active, true);
+  assert.equal(app.dialogs.length, 1, "an ordinary refresh does not open another dialog");
+  assert.equal(dialog.disposed, 0, "the open dialog is not disposed by an ordinary refresh");
+  assert.equal(dialog.active, true);
 
   app.fireAppEvent({ type: "record-changed", chatId: "c1" });
   app.panelCalls[2]!.resolve({
@@ -886,7 +854,7 @@ test("an open popup survives a panel refresh when its entry hasn't changed; a ch
   assert.equal(changed.length, 2);
   assert.equal(changed[0], before[0], "the unchanged root box still stays attached");
   assert.notEqual(changed[1], openBox, "a changed entry gets a new box");
-  assert.equal(popover.disposed, 1, "the old popover closes when its box is replaced");
+  assert.equal(dialog.disposed, 1, "the old dialog closes when its entry changes");
   assert.ok(!container.contains(openBox));
 });
 
@@ -1165,7 +1133,7 @@ test("panel styles use host theme tokens, one column and wrapping", () => {
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*flex-wrap:\s*wrap/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*gap:/);
   assert.match(block, /\.rederive-panel-norepo\s*\{/);
-  assert.match(block, /\.rederive-popup\s*\{[^}]*max-width:/);
+  assert.match(block, /\.rederive-popup \.rederive-popup-title\s*\{[^}]*font-weight:\s*600/);
   assert.match(block, /\.rederive-popup\s*\{[^}]*overflow-wrap:\s*anywhere/);
   assert.match(block, /\.rederive-popup\s*\{[^}]*color:\s*var\(--foreground/);
   assert.match(block, /\.rederive-popup\s*\{[^}]*font-family:\s*var\(--font-prose/);

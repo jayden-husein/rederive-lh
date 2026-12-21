@@ -117,7 +117,8 @@
   letter-spacing: 0.02em;
   text-transform: uppercase;
 }
-.rederive-panel .rederive-panel-title { margin: 0; font-size: 1rem; font-weight: 600; }
+.rederive-panel .rederive-panel-title,
+.rederive-popup .rederive-popup-title { margin: 0; font-size: 1rem; font-weight: 600; }
 .rederive-panel p,
 .rederive-popup p { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rederive-panel .rederive-panel-muted { color: var(--muted-foreground, #888); }
@@ -185,12 +186,11 @@
 .rederive-panel .rederive-panel-trail-state { color: var(--muted-foreground, #888); font-family: var(--font-ui, inherit); font-size: 0.8125rem; }
 .rederive-panel .rederive-panel-trail-arrow { align-self: center; color: var(--muted-foreground, #888); line-height: 1; }
 
-/* A Trail box's popover: the host portals it outside the panel, so these are top-level rules. */
+/* A Trail box's dialog: the host portals it outside the panel, so these are top-level rules. */
 .rederive-popup {
   display: flex;
   flex-direction: column;
   gap: 0.625rem;
-  max-width: min(22rem, calc(100vw - 2rem));
   min-width: 0;
   box-sizing: border-box;
   color: var(--foreground, inherit);
@@ -215,5 +215,5 @@
   cursor: pointer;
 }
 .rederive-popup .rederive-popup-go:hover { background: var(--muted, #8881); }
-/* :focus, not :focus-visible: the host focuses the first popover control on open, including after a pointer click. */
+/* :focus, not :focus-visible: the host may focus a dialog control on open, including after a pointer click. */
 .rederive-popup .rederive-popup-go:focus { outline: 1px solid var(--ring, var(--foreground, currentColor)); outline-offset: 2px; }
