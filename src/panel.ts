@@ -201,7 +201,7 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
     });
   return {
     repoName,
-    problem: { title: decision.title, text: decision.problem },
+    problem: { title: decision.title, text: decision.scene || decision.problem },
     constraints,
     attempts,
     trail,

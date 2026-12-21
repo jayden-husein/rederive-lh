@@ -41,6 +41,20 @@ test("terms come from the technique and the code paths, minus words the problem 
   assert.equal(terms.get("visited")?.kind, "technique");
 });
 
+test("words in a problem's Scene and opening question are allowed", () => {
+  const withScene: DecisionMapResult = {
+    rootProblem: "Search the pages.",
+    decisions: [
+      {
+        ...decision("D1", "Inverted index", "server/cache.ts", "Find pages fast."),
+        scene: "A reader sees an inverted list.",
+        question: "Which index does it use?",
+      },
+    ],
+  };
+  assert.deepEqual(findLeaks({ messages: [say("Use an inverted index.")] }, withScene), []);
+});
+
 test("two technique words of one decision are a leak; one word or a folder is a hint", () => {
   const chat: Chat = {
     messages: [

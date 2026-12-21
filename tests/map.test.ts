@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Value } from "typebox/value";
-import { DecisionMapResultSchema, renderMapMarkdown, validateMapResult, type StoredMap } from "../src/map.ts";
+import { DecisionMapResultSchema, namesTechnique, renderMapMarkdown, validateMapResult, type StoredMap } from "../src/map.ts";
 import { sampleMapResult } from "./helpers.ts";
 
 test("a well-formed result passes the schema and the semantic checks", () => {
@@ -37,8 +37,53 @@ test("map.md follows rederive's layout", () => {
   };
   const md = renderMapMarkdown(map);
   assert.match(md, /^# Decision map\nrepo: tiny-search \| built from: abc1234 \| date: 2026-11-14\nroot title: Finding pages fast\nroot problem: Finding pages/);
-  assert.match(md, /## D1\. Problem 1\n- Problem: .*\n- Given: .*\n- Constraints, in order:\n {2}1\. Constraint 1 -> breaks: the naive design\n- Decision: technique 1: /);
+  assert.match(
+    md,
+    /## D1\. Problem 1\n- Problem: .*\n- Scene: Scene 1: someone opens the page and waits\.\n- Question: Question 1: what should happen first\?\n- Given: .*\n- Constraints, in order:\n {2}1\. Constraint 1 -> breaks: the naive design\n- Decision: technique 1: /,
+  );
   assert.match(md, /- Evidence: code only\n$/);
+});
+
+test("the worker must give a Scene and opening question, but maps built before them still load", () => {
+  const missing = sampleMapResult(5) as { decisions: Record<string, unknown>[] };
+  delete missing.decisions[0]!.scene;
+  delete missing.decisions[0]!.question;
+  assert.equal(Value.Check(DecisionMapResultSchema, missing), false);
+
+  const old = sampleMapResult(5) as { rootTitle?: string; decisions: Record<string, unknown>[] };
+  delete old.rootTitle;
+  for (const d of old.decisions) {
+    delete d.scene;
+    delete d.question;
+  }
+  assert.doesNotThrow(() => validateMapResult(old));
+  // An old map's readable copy simply leaves the new fields out.
+  const map: StoredMap = {
+    version: 1, repoName: "tiny-search", builtFrom: null, builtAt: "2026-11-14T10:00:00.000Z", taskId: "t",
+    ...(old as unknown as ReturnType<typeof sampleMapResult>),
+  };
+  const md = renderMapMarkdown(map);
+  assert.doesNotMatch(md, /root title:|- Scene:|- Question:|undefined/);
+});
+
+test("validateMapResult never rejects a stored-style map for naming a technique", () => {
+  const old = sampleMapResult(5);
+  old.decisions[0]!.title = "Use Technique 1 here";
+  old.decisions[1]!.scene = "A reader hits a technique 2 on the page.";
+  old.decisions[2]!.question = "Would TECHNIQUE 3 help here?";
+  assert.doesNotThrow(() => validateMapResult(old));
+});
+
+test("technique names match whole words, ignoring case, punctuation and hyphens, with a simple plural s", () => {
+  assert.equal(namesTechnique("A catalog of pages", "log"), false);
+  assert.equal(namesTechnique("Check the login page", "log"), false);
+  assert.equal(namesTechnique("Write the log", "log"), true);
+  assert.equal(namesTechnique("Keep simple logs", "log"), true);
+  assert.equal(namesTechnique("Write-ahead log records changes", "write ahead logs"), true);
+  assert.equal(namesTechnique("A write-ahead logs table", "write ahead log"), true);
+  assert.equal(namesTechnique("WRITE_AHEAD_LOGS!", "write ahead log"), true);
+  assert.equal(namesTechnique("Write instructions ahead of time", "write ahead"), false);
+  assert.equal(namesTechnique("An inverted index", "inverted index"), true);
 });
 
 test("files must be repo-relative", () => {

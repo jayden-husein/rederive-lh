@@ -13,8 +13,12 @@ const Text = (description: string, maxLength = 1000) => Type.String({ minLength:
 export const DecisionSchema = Type.Object(
   {
     id: Type.String({ pattern: "^D([1-9]|10)$", description: 'Position in build order: "D1", "D2", ...' }),
-    title: Text("The problem as a short heading, without naming the solution.", 120),
+    title: Text("The problem as a short heading, without naming the solution or its technique.", 120),
     problem: Text("What has to work, in plain words, with no solution terms."),
+    scene: Text(
+      "The short concrete moment the problem opens with: a named person or role, one concrete moment, what already exists and what goes wrong.",
+    ),
+    question: Text("One narrow question about the Scene, answerable from it."),
     given: Text("What already exists at this point in the build order."),
     constraints: Type.Array(
       Type.Object(
@@ -75,8 +79,9 @@ type WorkerDecision = Static<typeof DecisionSchema>;
 type WorkerOption = WorkerDecision["options"][number];
 /** A map option. Maps built before step 9 have no `real`/`failsAt`. */
 export type DecisionOption = Omit<WorkerOption, "real"> & Partial<Pick<WorkerOption, "real">>;
-/** A map decision. Maps built before step 8 have no `files`. */
-export type Decision = Omit<WorkerDecision, "files" | "options"> & Partial<Pick<WorkerDecision, "files">> & { options: DecisionOption[] };
+/** A map decision. Maps built before step 8 have no `files`; before 0.5.0, no `scene` or `question`. */
+export type Decision = Omit<WorkerDecision, "files" | "scene" | "question" | "options"> &
+  Partial<Pick<WorkerDecision, "files" | "scene" | "question">> & { options: DecisionOption[] };
 
 export const OPTION_LETTERS = ["A", "B", "C", "D"] as const;
 
@@ -121,6 +126,24 @@ export interface StoredMap extends DecisionMapResult {
   builtAt: string;
   /** The worker task that produced it. */
   taskId: string;
+}
+
+const techniqueWords = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+
+/**
+ * True when `text` names `technique`: whole words, ignoring case, with punctuation and
+ * hyphens treated as spaces and a simple plural "s" on either side allowed. Built for the
+ * builder's title, Scene and question, and reused for background ideas.
+ */
+export function namesTechnique(text: string, technique: string): boolean {
+  const wanted = techniqueWords(technique);
+  if (wanted.length === 0) return false;
+  const words = techniqueWords(text);
+  const same = (a: string, b: string) => a === b || a === `${b}s` || b === `${a}s`;
+  for (let i = 0; i + wanted.length <= words.length; i++) {
+    if (wanted.every((word, j) => same(word, words[i + j]!))) return true;
+  }
+  return false;
 }
 
 /**
@@ -186,6 +209,8 @@ export function renderMapMarkdown(map: StoredMap): string {
       "",
       `## ${d.id}. ${d.title}`,
       `- Problem: ${d.problem}`,
+      ...(d.scene ? [`- Scene: ${d.scene}`] : []),
+      ...(d.question ? [`- Question: ${d.question}`] : []),
       `- Given: ${d.given}`,
       "- Constraints, in order:",
       ...d.constraints.map((c, i) => `  ${i + 1}. ${c.text} -> breaks: ${c.breaks}`),

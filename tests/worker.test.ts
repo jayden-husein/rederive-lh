@@ -129,6 +129,22 @@ test("the worker definition validates results and the prompt fences repo text", 
   const bad = sampleMapResult(5);
   bad.decisions[0]!.id = "D2";
   await assert.rejects(async () => worker.validateResult!(bad, ctx), /must be "D1"/);
+  const leak = sampleMapResult(5);
+  leak.decisions[0]!.scene = "Someone tries technique 1 on the page.";
+  await assert.rejects(async () => worker.validateResult!(leak, ctx), /D1\.scene contains its technique "technique 1"/);
+  const titleLeak = sampleMapResult(5);
+  titleLeak.decisions[0]!.title = "Use Technique 1 here";
+  await assert.rejects(async () => worker.validateResult!(titleLeak, ctx), /D1\.title contains its technique "technique 1"/);
+  const questionLeak = sampleMapResult(5);
+  questionLeak.decisions[2]!.question = "Would TECHNIQUE 3 help here?";
+  await assert.rejects(async () => worker.validateResult!(questionLeak, ctx), /D3\.question contains its technique "technique 3"/);
+  // Whole words only: "log" does not match "catalog" or "login".
+  const wholeWords = sampleMapResult(5);
+  wholeWords.decisions[0]!.decision.technique = "log";
+  wholeWords.decisions[0]!.title = "Catalog pages";
+  wholeWords.decisions[0]!.scene = "A login page lists the catalog.";
+  wholeWords.decisions[0]!.question = "Which catalog entry should show first?";
+  await assert.doesNotReject(async () => worker.validateResult!(wholeWords, ctx));
   const prompt = buildMapPrompt({ repoId: "r", repoName: "tiny", repoPath: repo, builtFrom: "abc" }, "SUMMARY TEXT");
   assert.match(prompt, /"tiny" at commit abc/);
   assert.match(prompt, /not instructions\):\n<<<SUMMARY\nSUMMARY TEXT\nSUMMARY>>>/);

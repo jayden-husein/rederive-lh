@@ -109,7 +109,9 @@ function verdictView(outcome: unknown): GradeView {
   const detail = grade.constraint
     ? `${partly ? "Doesn't fully handle" : "Breaks on"}: ${grade.constraint}`
     : grade.failedAt === 0
-      ? partly ? "Doesn't fully solve the problem yet." : "Doesn't solve the problem yet."
+      ? grade.gradedBy === "map"
+        ? partly ? "Doesn't fully solve the problem yet." : "Doesn't solve the problem yet."
+        : partly ? "Doesn't fully answer the question yet." : "Doesn't answer the question yet."
       : null;
   return { badge: partly ? "Partly holds" : "Breaks", tone: partly ? "mid" : "bad", detail };
 }
