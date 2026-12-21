@@ -76,8 +76,10 @@ test("a finished build is adopted once into map.json and map.md", async () => {
   const map = await store.current("r1");
   assert.equal(map?.taskId, "t1");
   assert.equal(map?.builtFrom, "abc1234");
+  assert.equal(map?.rootTitle, sampleMapResult().rootTitle);
   assert.equal(map?.decisions.length, 5);
   assert.equal(JSON.parse(readFileSync(mapFile(), "utf8")).taskId, "t1");
+  assert.equal(JSON.parse(readFileSync(mapFile(), "utf8")).rootTitle, sampleMapResult().rootTitle);
   assert.ok(existsSync(join(repoDataDir(data, "r1"), "map.md")));
   // Another repo's task is ignored.
   assert.equal(await store.current("r2"), null);

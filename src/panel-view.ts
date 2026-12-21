@@ -1,6 +1,6 @@
 // The Rederive side panel: the current problem, the constraints given so far, the
-// learner's attempts, finished and skipped problems, and the log dialog button. All text
-// is plain text, styled with host theme tokens in one column.
+// learner's attempts, the Trail, and the log dialog button. All text is plain text,
+// styled with host theme tokens in one column.
 import type { PluginFrontendContext, PluginSidePanelContext } from "learnharness-plugin-api";
 import { TONE_COLORS } from "./design-view.ts";
 import {
@@ -12,6 +12,7 @@ import {
   type LogView,
   type PanelAttempt,
   type PanelView,
+  type TrailEntry,
 } from "./names.ts";
 
 const PANEL_ID = "rederive-panel";
@@ -85,6 +86,38 @@ function attemptButton(doc: Document, attempt: PanelAttempt, state: RenderState)
   return button;
 }
 
+function trailSection(doc: Document, entries: TrailEntry[]): HTMLElement {
+  const s = section(doc, "Trail");
+  if (entries.length === 0) {
+    s.append(muted(doc, "Nothing on the trail yet."));
+    return s;
+  }
+  const list = doc.createElement("div");
+  list.className = "rederive-panel-trail";
+  entries.forEach((entry, index) => {
+    if (index > 0) {
+      const arrow = doc.createElement("span");
+      arrow.className = "rederive-panel-trail-arrow";
+      arrow.setAttribute("aria-hidden", "true");
+      arrow.textContent = "↓";
+      list.append(arrow);
+    }
+    const box = doc.createElement("div");
+    box.className = "rederive-panel-trail-entry";
+    box.setAttribute("data-state", entry.state);
+    const title = doc.createElement("span");
+    title.className = "rederive-panel-trail-title";
+    title.textContent = entry.title;
+    const state = doc.createElement("span");
+    state.className = "rederive-panel-trail-state";
+    state.textContent = entry.state;
+    box.append(title, state);
+    list.append(box);
+  });
+  s.append(list);
+  return s;
+}
+
 function renderView(content: HTMLElement, view: PanelView, state: RenderState): void {
   const doc = content.ownerDocument;
   const focusedId = [...state.buttons].find(([, button]) => button === doc.activeElement)?.[0] ?? null;
@@ -128,29 +161,9 @@ function renderView(content: HTMLElement, view: PanelView, state: RenderState): 
     attemptsSection.append(list);
   }
 
-  const finished = section(doc, "Finished");
-  if (view.finished.length === 0) {
-    finished.append(muted(doc, "No finished problems yet."));
-  } else {
-    const list = textList(doc, view.finished.map((problem) => problem.title));
-    view.finished.forEach((problem, index) => {
-      if (!problem.explained) return;
-      const mark = doc.createElement("span");
-      mark.className = "rederive-panel-explained";
-      mark.textContent = " explained";
-      list.children[index]?.append(mark);
-    });
-    finished.append(list);
-  }
+  const trail = trailSection(doc, view.trail);
 
-  const skipped = section(doc, "Skipped");
-  if (view.skipped.length === 0) {
-    skipped.append(muted(doc, "No skipped problems yet."));
-  } else {
-    skipped.append(textList(doc, view.skipped));
-  }
-
-  content.replaceChildren(current, constraints, attemptsSection, finished, skipped);
+  content.replaceChildren(current, constraints, attemptsSection, trail);
   if (focusedId !== null) state.buttons.get(focusedId)?.focus({ preventScroll: true });
 }
 

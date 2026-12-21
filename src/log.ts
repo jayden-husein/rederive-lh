@@ -59,12 +59,20 @@ export interface LogProgress {
   explained: Set<string>;
   /** Skipped and not done since, oldest skip first (a re-skip moves a problem to the back). */
   skipped: string[];
+  /** Every done or skipped Problem, each where its latest log entry puts it, oldest first. */
+  order: string[];
 }
 
 export function parseLog(logText: string): LogProgress {
   const done = new Set<string>();
   const explained = new Set<string>();
   const skipped: string[] = [];
+  const order: string[] = [];
+  const placeLast = (id: string) => {
+    const at = order.indexOf(id);
+    if (at !== -1) order.splice(at, 1);
+    order.push(id);
+  };
   const headings = [...logText.matchAll(/^## (D\d+)\. .*$/gm)];
   headings.forEach((match, i) => {
     const id = match[1]!;
@@ -73,13 +81,17 @@ export function parseLog(logText: string): LogProgress {
     const at = skipped.indexOf(id);
     if (at !== -1) skipped.splice(at, 1);
     if (body === SKIPPED_BODY) {
-      if (!done.has(id)) skipped.push(id);
+      if (!done.has(id)) {
+        skipped.push(id);
+        placeLast(id);
+      }
     } else {
       done.add(id);
       if (body.split(/\r?\n/).some((line) => line === EXPLAINED_LINE)) explained.add(id);
+      placeLast(id);
     }
   });
-  return { done, explained, skipped };
+  return { done, explained, skipped, order };
 }
 
 /**

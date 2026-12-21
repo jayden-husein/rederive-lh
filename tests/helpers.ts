@@ -69,6 +69,7 @@ export const SAMPLE_README = [
 /** A valid worker result with `count` decisions (D1..Dn), for map/tool tests. */
 export function sampleMapResult(count = 5) {
   return {
+    rootTitle: "Finding pages fast",
     rootProblem: "Finding pages about a word on a small website takes too long by hand.",
     decisions: Array.from({ length: count }, (_, i) => ({
       id: `D${i + 1}`,

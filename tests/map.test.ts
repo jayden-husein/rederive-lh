@@ -63,6 +63,13 @@ test("the worker must give files, but maps built before them still load", () => 
   assert.doesNotThrow(() => validateMapResult(old));
 });
 
+test("the worker must give a short root title, but stored maps without one still load", () => {
+  const missing = sampleMapResult(5) as { rootTitle?: string };
+  delete missing.rootTitle;
+  assert.equal(Value.Check(DecisionMapResultSchema, missing), false);
+  assert.doesNotThrow(() => validateMapResult(missing));
+});
+
 test("each decision marks exactly one real option, and every other option says where it fails", () => {
   const noReal = sampleMapResult(5);
   noReal.decisions[1]!.options[0]!.real = false;
