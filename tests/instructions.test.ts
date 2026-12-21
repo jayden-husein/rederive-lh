@@ -141,6 +141,7 @@ test("worker instructions explain what makes a good Scene and opening question",
 test("worker instructions ask for zero to three background ideas without naming the technique", () => {
   assert.match(WORKER_INSTRUCTIONS, /- backgroundIdeas: .*zero to three.*name.*explanation/i);
   assert.match(WORKER_INSTRUCTIONS, /backgroundIdeas:[^\n]*Never include the problem's technique/i);
+  assert.match(WORKER_INSTRUCTIONS, /backgroundIdeas:[^\n]*any part of it/i);
   assert.doesNotMatch(WORKER_INSTRUCTIONS, /- title and problem:[^\n]*background/i);
 });
 
