@@ -148,8 +148,8 @@ LearnHarness updates Rederive through its community plugin catalog. Turn on
 versions by themselves, or click **Update now** there. Your maps, logs and
 settings in `rederive-lh/data` are kept.
 
-Older maps keep working, but only a rebuilt map has the new Scenes, questions and
-**Good to know**.
+Older maps keep working, and the tutor still gives them Scenes and narrow
+questions. Only a rebuilt map has **Good to know**.
 
 If Rederive's settings page says **"Installed manually"** or **"Modified
 locally"**, reinstall it once from Browse to keep getting updates.
