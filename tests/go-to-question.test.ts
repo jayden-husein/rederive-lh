@@ -16,6 +16,7 @@ import { OPERATIONS } from "../src/names.ts";
 import { FakeDocument, type FakeElement } from "./fake-dom.ts";
 
 const settle = () => new Promise((resolve) => setImmediate(resolve));
+const flushTimers = () => new Promise<void>((resolve) => setTimeout(resolve, 0));
 
 interface PendingPanelCall {
   input: unknown;
@@ -311,9 +312,10 @@ test("Go to question closes the dialog, jumps instantly and focuses the oldest c
   const dialog = app.dialogs.at(-1)!;
   const button = goButton(dialog)!;
   button.fire("click");
-
   assert.equal(dialog.active, false, "the dialog closes");
   assert.equal(dialog.disposed, 1);
+  await flushTimers();
+
   assert.deepEqual(oldCard.root.scrollCalls, [{ block: "center", behavior: "instant" }]);
   assert.equal(oldCard.root.tabIndex, -1);
   assert.equal(doc.activeElement, oldCard.root);
@@ -337,6 +339,7 @@ test("an unanswered open card puts focus in its own answer field, or falls back 
   ]));
   trailBoxes(designPanel.container)[0]!.fire("click");
   goButton(designApp.dialogs.at(-1)!)!.fire("click");
+  await flushTimers();
   const box = design.container.findAll("textarea")[0]!;
   assert.deepEqual(design.root.scrollCalls, [{ block: "center", behavior: "instant" }]);
   assert.equal(design.root.tabIndex, -1);
@@ -355,6 +358,7 @@ test("an unanswered open card puts focus in its own answer field, or falls back 
   ]));
   trailBoxes(pickPanel.container)[0]!.fire("click");
   goButton(pickApp.dialogs.at(-1)!)!.fire("click");
+  await flushTimers();
   const radio = pick.container.findAll("input").find((i) => i.type === "radio")!;
   assert.equal(pickDoc.activeElement, radio, "the pick card's first option gets focus");
   assert.deepEqual(radio.focusOptions, { preventScroll: true });
@@ -371,6 +375,7 @@ test("an unanswered open card puts focus in its own answer field, or falls back 
   ]));
   trailBoxes(disabledPanel.container)[0]!.fire("click");
   goButton(disabledApp.dialogs.at(-1)!)!.fire("click");
+  await flushTimers();
   assert.equal(disabledDoc.activeElement, disabled.root, "when the field can't take focus, the card does");
   assert.deepEqual(disabled.root.focusOptions, { preventScroll: true });
   disabled.handle.dispose();
@@ -392,6 +397,7 @@ test("with I'm lost selected on the pick card, focus goes to it", async () => {
   ]));
   trailBoxes(panel.container)[0]!.fire("click");
   goButton(app.dialogs.at(-1)!)!.fire("click");
+  await flushTimers();
   assert.deepEqual(pick.root.scrollCalls, [{ block: "center", behavior: "instant" }]);
   assert.equal(doc.activeElement, lost, "focus goes to the selected I'm lost choice");
   assert.deepEqual(lost.focusOptions, { preventScroll: true });
@@ -424,6 +430,7 @@ test("the first jump dispatches a wheel event on the card root before it, and th
   const button = goButton(app.dialogs.at(-1)!)!;
   const goOrderStart = order.length;
   button.fire("click");
+  await flushTimers();
   assert.deepEqual(order.slice(goOrderStart, goOrderStart + 2), ["wheel", "scroll"]);
   assert.equal(card.root.dispatchedEvents.length, 1, "one wheel event is dispatched");
   const event = card.root.dispatchedEvents[0] as { type: string; deltaY: number; bubbles: boolean };
@@ -457,6 +464,7 @@ test("the jump is re-checked for 350 ms; a drift at 300 ms is corrected, one at 
     const button = goButton(app.dialogs.at(-1)!)!;
     doc.press("Enter", button); // the key press that opens the button must not cancel its jump
     button.fire("click");
+    await flushTimers();
     assert.equal(card.root.scrollCalls.length, 1);
     for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) {
       assert.equal(doc.windowListenerCount(type), 1, `${type} listener is live during the re-check`);
@@ -511,6 +519,7 @@ test("the dialog closes before the jump, and the jump comes before focus", async
     focus(options);
   };
   button.fire("click");
+  await flushTimers();
   assert.deepEqual(order, ["dialog", "scroll", "focus"]);
 
   card.cleanup();
@@ -530,6 +539,7 @@ test("re-checking stops on the learner's own input, not on a host scroll", async
     ]));
     trailBoxes(panel.container)[0]!.fire("click");
     goButton(app.dialogs.at(-1)!)!.fire("click");
+    await flushTimers();
     card.root.rect = { ...outsideRect };
     if (action === "key") doc.press("Escape", doc.createElement("div"));
     else doc.fireWindow(action);
@@ -551,6 +561,7 @@ test("re-checking stops on the learner's own input, not on a host scroll", async
   ]));
   trailBoxes(panel.container)[0]!.fire("click");
   goButton(app.dialogs.at(-1)!)!.fire("click");
+  await flushTimers();
   card.root.rect = { ...outsideRect };
   doc.fireWindow("scroll");
   doc.nextAnimationFrame();
@@ -571,6 +582,7 @@ test("re-checking stops when the card or panel goes away", async () => {
   ]));
   trailBoxes(cardPanel.container)[0]!.fire("click");
   goButton(cardApp.dialogs.at(-1)!)!.fire("click");
+  await flushTimers();
   card.handle.dispose();
   card.root.rect = { ...outsideRect };
   cardDoc.nextAnimationFrame();
@@ -587,6 +599,7 @@ test("re-checking stops when the card or panel goes away", async () => {
   ]));
   trailBoxes(panel.container)[0]!.fire("click");
   goButton(panelApp.dialogs.at(-1)!)!.fire("click");
+  await flushTimers();
   panel.controller.abort();
   panelCard.root.rect = { ...outsideRect };
   panelDoc.nextAnimationFrame();
@@ -610,6 +623,7 @@ test("a new answered card with the same question ID replaces the old editor; dis
   const button = goButton(app.dialogs.at(-1)!);
   assert.ok(button, "the answered card is still recorded");
   button.fire("click");
+  await flushTimers();
   assert.equal(editor.root.scrollCalls.length, 0);
   assert.deepEqual(answered.root.scrollCalls, [{ block: "center", behavior: "instant" }]);
   assert.equal(doc.activeElement, answered.root);
@@ -635,6 +649,7 @@ test("after a reload or a chat switch the newly drawn card is the one the dialog
   ]));
   trailBoxes(panel.container)[0]!.fire("click");
   goButton(secondApp.dialogs.at(-1)!)!.fire("click");
+  await flushTimers();
   assert.equal(first.root.scrollCalls.length, 0, "the removed card is forgotten");
   assert.deepEqual(second.root.scrollCalls, [{ block: "center", behavior: "instant" }]);
   assert.equal(secondDoc.activeElement, second.root);
@@ -669,6 +684,7 @@ test("a changed question ID keeps the Trail box and its open dialog, and the cli
 
   button.fire("click");
   assert.equal(dialog.disposed, 1);
+  await flushTimers();
   assert.equal(firstCard.root.scrollCalls.length, 0);
   assert.deepEqual(secondCard.root.scrollCalls, [{ block: "center", behavior: "instant" }]);
   assert.equal(doc.activeElement, secondCard.root);
@@ -694,6 +710,59 @@ test("if the card is gone by the time Go to question is clicked, the dialog just
   button.fire("click");
   assert.equal(dialog.disposed, 1);
   assert.equal(dialog.active, false);
+  await flushTimers();
+  assert.equal(card.root.scrollCalls.length, 0, "nothing to jump to");
+  assert.equal(card.root.focusOptions, null);
+
+  panel.cleanup?.();
+});
+
+test("the host's zero-delay focus return on dialog disposal runs before the deferred jump, so the card keeps focus", async () => {
+  const app = activateApp();
+  const doc = new FakeDocument();
+  const id = freshId("host-focus-return");
+  const card = mountAnswered(app, doc, "design", id);
+  const panel = openPanel(app, doc);
+  await panel.resolve(panelView([
+    { title: "Current", state: "current", popup: textPopup("scene"), cardIds: [id] },
+  ]));
+  const box = trailBoxes(panel.container)[0]!;
+  box.focus();
+  box.fire("click");
+  const dialog = app.dialogs.at(-1)!;
+  const button = goButton(dialog)!;
+  const cleanup = dialog.cleanup;
+  dialog.cleanup = () => {
+    cleanup?.();
+    // LearnHarness's HostDialog cleanup queues focus restoration to the invoker in a zero-delay task.
+    setTimeout(() => box.focus(), 0);
+  };
+  button.fire("click");
+  await flushTimers();
+  assert.equal(doc.activeElement, card.root, "the jump's focus lands after the host returns focus to the Trail box");
+  assert.deepEqual(card.root.scrollCalls, [{ block: "center", behavior: "instant" }]);
+  assert.deepEqual(card.root.focusOptions, { preventScroll: true });
+
+  card.cleanup();
+  panel.cleanup?.();
+});
+
+test("a card removed after Go to question is clicked but before the deferred jump just means no jump", async () => {
+  const app = activateApp();
+  const doc = new FakeDocument();
+  const id = freshId("gone-deferred");
+  const card = mountAnswered(app, doc, "design", id);
+  const panel = openPanel(app, doc);
+  await panel.resolve(panelView([
+    { title: "Current", state: "current", popup: textPopup("scene"), cardIds: [id] },
+  ]));
+  trailBoxes(panel.container)[0]!.fire("click");
+  const dialog = app.dialogs.at(-1)!;
+  const button = goButton(dialog)!;
+  button.fire("click");
+  assert.equal(dialog.disposed, 1);
+  card.cleanup();
+  await flushTimers();
   assert.equal(card.root.scrollCalls.length, 0, "nothing to jump to");
   assert.equal(card.root.focusOptions, null);
 

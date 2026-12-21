@@ -219,8 +219,11 @@ function openTrailDialog(
           ? null
           : () => {
               disposeTrailDialog(state);
-              const target = oldestCardOnPage(rendered.entry.cardIds);
-              if (target) goToCard(target, signal);
+              // The host restores dialog focus in a zero-delay task, so the jump must queue behind it.
+              setTimeout(() => {
+                const target = oldestCardOnPage(rendered.entry.cardIds);
+                if (target) goToCard(target, signal);
+              }, 0);
             };
         container.replaceChildren(popupContent(doc, rendered.entry.title, rendered.entry.popup, go));
         return () => container.replaceChildren();
