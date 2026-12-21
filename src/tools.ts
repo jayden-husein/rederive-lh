@@ -585,7 +585,7 @@ const ProblemId = Type.String({ pattern: "^D\\d+$", description: 'e.g. "D1"' });
 const LogProblemParameters = Type.Object(
   {
     id: ProblemId,
-    struggled: Note("Where they got stuck and what got them moving."),
+    struggled: Note("Where they got stuck and what got them moving, including any ideas they needed help with."),
     foundAlone: Note("Ideas they reached without a hint."),
     didWell: Note("What was strong."),
     didOk: Note("What worked but was shaky."),

@@ -94,10 +94,13 @@ function attemptButton(doc: Document, attempt: PanelAttempt, state: RenderState)
   badge.textContent = attempt.grade.badge;
   const color = TONE_COLORS[attempt.grade.tone];
   if (color) badge.style.color = color;
-  const answer = doc.createElement("span");
-  answer.className = "rederive-panel-answer";
-  answer.textContent = attempt.letter ? `${attempt.letter}. ${attempt.text}` : attempt.text;
-  button.append(badge, answer);
+  button.append(badge);
+  if (attempt.text) {
+    const answer = doc.createElement("span");
+    answer.className = "rederive-panel-answer";
+    answer.textContent = attempt.letter ? `${attempt.letter}. ${attempt.text}` : attempt.text;
+    button.append(answer);
+  }
   if (attempt.grade.detail) {
     const detail = doc.createElement("span");
     detail.className = "rederive-panel-detail";

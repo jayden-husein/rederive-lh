@@ -6,11 +6,15 @@ import { TOOL_NAMES, type GradeView } from "./names.ts";
 export type { GradeView } from "./names.ts";
 
 /**
- * Version 2 added the confidence picker to the answer. The browser still shows version 1
- * cards; the backend answers only the current version, as the host contract requires.
+ * Version 2 added the confidence picker; version 3 added a Help request to the answer.
+ * A card left open across the update is unavailable: the host shows "Question unavailable"
+ * with "Dismiss question", because the backend supports only its exact contract version;
+ * the learner dismisses it and the tutor asks again. Answered version 1 and 2 cards display.
  */
-export const CARD_CONTRACT_VERSION = 2;
-export const SHOWN_CONTRACT_VERSIONS = [1, CARD_CONTRACT_VERSION];
+export const CARD_CONTRACT_VERSION = 3;
+/** Version 3 added the Help request. */
+export const HELP_CONTRACT_VERSION = 3;
+export const SHOWN_CONTRACT_VERSIONS = [1, 2, 3];
 
 export const DESIGN_QUESTION = {
   typeId: "rederive-design",
@@ -59,11 +63,20 @@ export interface DesignPayload {
   options?: { letter: string; text: string }[];
 }
 
+/** The learner says they're lost (version 3 cards): no design, choice or confidence. */
+export type HelpAnswer = { help: true };
+
+/** True when a saved or draft answer is a Help request. */
+export function isHelpAnswer(answer: unknown): answer is HelpAnswer {
+  return typeof answer === "object" && answer !== null && (answer as { help?: unknown }).help === true;
+}
+
 /**
- * A pick or a free-text design, with how sure the learner is (version 2 cards). `why` only
- * on picks saved before the pick card had the host thinking box.
+ * A pick or a free-text design, with how sure the learner is (version 2 cards), or a Help
+ * request (version 3 cards). `why` only on picks saved before the pick card had the host
+ * thinking box.
  */
-export type DesignAnswer = ({ choice: string; why?: string } | { design: string }) & { confidence?: Confidence };
+export type DesignAnswer = (({ choice: string; why?: string } | { design: string }) & { confidence?: Confidence }) | HelpAnswer;
 
 export type Verdict = "holds" | "partly" | "breaks";
 
@@ -89,35 +102,40 @@ export function readGrade(value: unknown): DesignGrade | null {
 }
 
 const NOT_GRADED: GradeView = { badge: "Not graded", tone: "none", detail: null };
+export const HELP_VIEW: GradeView = { badge: "Asked for help", tone: "none", detail: null };
 
 /**
  * The answered card's badge and line. Any grading error reads "Not graded": the teacher
  * judges it. With a confidence, the badge says how sure they were: "Breaks · 90% sure".
+ * Callers handle a Help request first. Cards before version 3 keep the old "solve the
+ * problem" wording for a model grade that failed the problem itself.
  */
-export function gradeView(outcome: unknown, confidence: Confidence | null = null): GradeView {
-  const view = verdictView(outcome);
+export function gradeView(outcome: unknown, confidence: Confidence | null, contractVersion: number): GradeView {
+  const view = verdictView(outcome, contractVersion);
   return confidence === null ? view : { ...view, badge: `${view.badge} · ${confidence}% sure` };
 }
 
-function verdictView(outcome: unknown): GradeView {
+function verdictView(outcome: unknown, contractVersion: number): GradeView {
   const grade = typeof outcome === "object" && outcome !== null && "result" in outcome
     ? readGrade((outcome as { result: unknown }).result)
     : null;
   if (!grade) return NOT_GRADED;
   if (grade.verdict === "holds") return { badge: "Holds up so far", tone: "good", detail: null };
   const partly = grade.verdict === "partly";
+  const oldWording = contractVersion < HELP_CONTRACT_VERSION;
   const detail = grade.constraint
     ? `${partly ? "Doesn't fully handle" : "Breaks on"}: ${grade.constraint}`
     : grade.failedAt === 0
-      ? grade.gradedBy === "map"
+      ? oldWording || grade.gradedBy === "map"
         ? partly ? "Doesn't fully solve the problem yet." : "Doesn't solve the problem yet."
         : partly ? "Doesn't fully answer the question yet." : "Doesn't answer the question yet."
       : null;
   return { badge: partly ? "Partly holds" : "Breaks", tone: partly ? "mid" : "bad", detail };
 }
 
-/** The learner's answer as Markdown: the picked option, or their design. */
+/** The learner's answer as Markdown: the picked option, or their design. Empty for a Help request. */
 export function answerText(payload: DesignPayload, answer: DesignAnswer): string {
+  if (isHelpAnswer(answer)) return "";
   if ("choice" in answer) {
     const option = payload.options?.find((o) => o.letter === answer.choice);
     const pick = option ? `**${option.letter}.** ${option.text}` : answer.choice;

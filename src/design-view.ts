@@ -2,12 +2,14 @@
 // so dictation comes into the box) and the pick card (option rows; the host thinking
 // box takes the reasoning and dictation). Both share the answered view: the answer, the
 // verdict badge (with how sure they were) and the constraint it fails. Version 2 cards
-// add the host confidence picker under the answer. Option texts and saved answers go through
-// the host Markdown pipeline; styles.css uses host theme tokens.
+// add the host confidence picker under the answer; version 3 adds the "I'm lost" Help
+// request choice and the "Good to know" section loaded from the backend. Option texts
+// and saved answers go through the host Markdown pipeline; styles.css uses host theme tokens.
 import type {
   PluginFrontendContext,
   PluginQuestionAnswerState,
   PluginQuestionEditorHandle,
+  PluginQuestionEditorKey,
   PluginQuestionEditorProps,
   PluginQuestionRenderer,
 } from "learnharness-plugin-api";
@@ -18,6 +20,8 @@ import {
   stepConfidence,
   DESIGN_QUESTION,
   gradeView,
+  HELP_VIEW,
+  isHelpAnswer,
   MAX_DESIGN_CHARS,
   PICK_QUESTION,
   readConfidence,
@@ -42,7 +46,43 @@ export const TONE_COLORS: Record<GradeView["tone"], string | undefined> = {
 };
 
 /** A draft: any part of either answer shape, as the host hands it back. */
-type Draft = Partial<{ choice: string; design: string; confidence: Confidence }>;
+type Draft = Partial<{ choice: string; design: string; confidence: Confidence; help: boolean }>;
+
+interface LostChoice {
+  input: HTMLInputElement;
+  select(): void;
+  clear(): void;
+  apply(checked: boolean, active: boolean): void;
+}
+
+/** The "I'm lost" choice: selecting it publishes a Help request; typing or picking deselects it. */
+function mountLostChoice(root: HTMLElement, onChange: (checked: boolean) => void): LostChoice {
+  const doc = root.ownerDocument;
+  const row = doc.createElement("label");
+  row.className = "rederive-option";
+  const input = doc.createElement("input");
+  input.type = "checkbox";
+  const text = doc.createElement("span");
+  text.textContent = "I'm lost";
+  row.append(input, text);
+  root.append(row);
+  input.addEventListener("change", () => onChange(input.checked));
+  return {
+    input,
+    select: () => {
+      if (input.checked) return;
+      input.checked = true;
+      onChange(true);
+    },
+    clear: () => {
+      input.checked = false;
+    },
+    apply: (checked, active) => {
+      input.checked = checked;
+      input.disabled = !active;
+    },
+  };
+}
 
 interface ConfidencePicker {
   /** Null on a version 1 card, which has no picker: its saved schema has no confidence. */
@@ -186,13 +226,42 @@ function mountGoodToKnow(ctx: PluginFrontendContext, root: HTMLElement, props: P
   };
 }
 
-/** Tab from the answer moves to the picker, then Good to know; the last stop passes to the host. */
-function tabForward(picker: ConfidencePicker, goodToKnow: GoodToKnow, root: HTMLElement): "handled" | "pass" {
+interface CardFocusStops {
+  picker: ConfidencePicker;
+  goodToKnow: GoodToKnow;
+  lost: LostChoice;
+}
+
+/** Tab: answer -> "I'm lost" -> confidence -> "Good to know", then the host. */
+function tabForward({ picker, goodToKnow, lost }: CardFocusStops, root: HTMLElement): "handled" | "pass" {
   const focused = root.ownerDocument.activeElement;
   if (!root.contains(focused) || goodToKnow.owns(focused)) return "pass";
+  if (!lost.input.disabled && focused !== lost.input && !picker.owns(focused)) {
+    lost.input.focus();
+    return "handled";
+  }
   if (picker.owns(focused)) return goodToKnow.focus() ? "handled" : "pass";
   if (picker.focus()) return "handled";
   return goodToKnow.focus() ? "handled" : "pass";
+}
+
+/**
+ * Enter comes through here before the host's capture listener. On "Good to know" it
+ * toggles the section; on a focused, unselected "I'm lost" it selects the Help request
+ * so a half-typed answer is never submitted; otherwise the host handles Enter.
+ */
+function enterOn({ goodToKnow, lost }: CardFocusStops, root: HTMLElement): "handled" | "pass" {
+  if (goodToKnow.enter()) return "handled";
+  if (lost.input.disabled || root.ownerDocument.activeElement !== lost.input || lost.input.checked) return "pass";
+  lost.select();
+  return "handled";
+}
+
+/** One Enter/Tab path shared by both card editors. */
+function handleCardKey(key: PluginQuestionEditorKey, root: HTMLElement, stops: CardFocusStops): "handled" | "pass" {
+  if (key === "Tab") return tabForward(stops, root);
+  if (key === "Enter") return enterOn(stops, root);
+  return "pass";
 }
 
 /** LearnHarness's own confidence picker, controlled by the card's draft; it rests at 50%. */
@@ -305,11 +374,6 @@ function mountChoiceEditor(ctx: PluginFrontendContext, container: HTMLElement, p
   let active = props.active;
   let disposed = false;
   const widgets: { dispose(): void }[] = [];
-  const publish = (choice: string) => {
-    if (disposed || !active) return;
-    const confidence = picker.value();
-    props.onChange({ status: "ready", value: confidence === null ? { choice } : { choice, confidence } });
-  };
   const inputs = (payload.options ?? []).map((option) => {
     const row = doc.createElement("label");
     row.className = "rederive-option";
@@ -324,39 +388,61 @@ function mountChoiceEditor(ctx: PluginFrontendContext, container: HTMLElement, p
     root.append(row);
     widgets.push(mountMarkdown(ui, row, option.text, props.signal));
     input.addEventListener("change", () => {
-      if (input.checked) publish(option.letter);
+      if (!input.checked) return;
+      lost.clear();
+      publish();
     });
     return input;
   });
+  const lost = mountLostChoice(root, (checked) => {
+    if (checked) for (const input of inputs) input.checked = false;
+    publish();
+  });
+  const publish = () => {
+    if (disposed || !active) return;
+    if (lost.input.checked) {
+      props.onChange({ status: "ready", value: { help: true } });
+      return;
+    }
+    const picked = inputs.find((i) => i.checked);
+    if (!picked) {
+      props.onChange({ status: "empty" });
+      return;
+    }
+    const confidence = picker.value();
+    props.onChange({ status: "ready", value: confidence === null ? { choice: picked.value } : { choice: picked.value, confidence } });
+  };
   // Moving the picker before picking keeps the value for the pick.
   const picker = mountConfidence(ui, root, props, () => {
     const picked = inputs.find((i) => i.checked);
-    if (picked) publish(picked.value);
+    if (picked) publish();
   });
   // As in the native quiz, ← / → move the confidence; ↑ / ↓ still pick.
   const stopArrows = listenForArrows(root, picker, props.signal);
   const goodToKnow = mountGoodToKnow(ctx, root, props);
-  const untrack = trackCard(props.questionId, root, () => inputs.find((input) => input.checked) ?? inputs[0] ?? null);
+  const untrack = trackCard(props.questionId, root, () =>
+    lost.input.checked ? lost.input : inputs.find((input) => input.checked) ?? inputs[0] ?? null);
   // The reasoning goes in the host thinking box (showThinking on the pick card), which
   // also takes dictation, so this editor has no box of its own.
   const apply = (state: PluginQuestionAnswerState, nextActive: boolean) => {
     active = nextActive;
     const draft = readAnswer(state);
+    const help = draft.help === true;
+    lost.apply(help, nextActive);
     for (const input of inputs) {
-      input.checked = input.value === draft.choice;
+      input.checked = !help && input.value === draft.choice;
       input.disabled = !nextActive;
     }
-    picker.apply(draft.confidence ?? null, nextActive);
+    picker.apply(help ? null : draft.confidence ?? null, nextActive);
   };
   apply(props.answer, props.active);
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
-    focus: () => (inputs.find((i) => i.checked) ?? inputs[0])?.focus(),
-    handleKeyDown: (key) => {
-      if (key === "Tab") return tabForward(picker, goodToKnow, root);
-      if (key === "Enter") return goodToKnow.enter() ? "handled" : "pass";
-      return "pass";
+    focus: () => {
+      if (lost.input.checked) lost.input.focus();
+      else (inputs.find((i) => i.checked) ?? inputs[0])?.focus();
     },
+    handleKeyDown: (key) => handleCardKey(key, root, { picker, goodToKnow, lost }),
     dispose: () => {
       disposed = true;
       stopArrows();
@@ -379,12 +465,20 @@ function mountDesignEditor(ctx: PluginFrontendContext, container: HTMLElement, p
   let active = props.active;
   const publish = () => {
     if (disposed || !active) return;
+    if (lost.input.checked) {
+      props.onChange({ status: "ready", value: { help: true } });
+      return;
+    }
     const design = box.value;
     const confidence = picker.value();
     const value: Record<string, string | number> = confidence === null ? { design } : { design, confidence };
     props.onChange(design === "" ? { status: "empty" } : { status: design.trim() ? "ready" : "unready", value });
   };
-  box.addEventListener("input", publish);
+  box.addEventListener("input", () => {
+    lost.clear();
+    publish();
+  });
+  const lost = mountLostChoice(root, () => publish());
   // Under the box; an empty box keeps the picker's value locally until there is text.
   const picker = mountConfidence(ui, root, props, publish);
   const stopArrows = listenForArrows(root, picker, props.signal);
@@ -393,20 +487,24 @@ function mountDesignEditor(ctx: PluginFrontendContext, container: HTMLElement, p
   const apply = (state: PluginQuestionAnswerState, nextActive: boolean) => {
     active = nextActive;
     const draft = readAnswer(state);
-    setBox(box, draft.design ?? "", nextActive);
-    picker.apply(draft.confidence ?? null, nextActive);
+    const help = draft.help === true;
+    lost.apply(help, nextActive);
+    if (help) {
+      // Keep a draft already typed when the host sends the Help request back.
+      box.readOnly = !nextActive;
+    } else {
+      setBox(box, draft.design ?? "", nextActive);
+    }
+    picker.apply(help ? null : draft.confidence ?? null, nextActive);
   };
   apply(props.answer, props.active);
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
     focus: () => box.focus(),
-    handleKeyDown: (key) => {
-      if (key === "Tab") return tabForward(picker, goodToKnow, root);
-      if (key === "Enter") return goodToKnow.enter() ? "handled" : "pass";
-      return "pass";
-    },
+    handleKeyDown: (key) => handleCardKey(key, root, { picker, goodToKnow, lost }),
     appendTranscript: (text) => {
       if (disposed || !active) return;
+      lost.clear();
       appendSpeech(box, text);
       // maxLength only stops typing; dictation sets the value directly.
       if (box.value.length > MAX_DESIGN_CHARS) box.value = box.value.slice(0, MAX_DESIGN_CHARS);
@@ -435,14 +533,17 @@ export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () =>
     void claimPanelOpening(ctx, openPanel, props, () => disposed);
     return handle;
   };
-  // Both cards show answers and grades the same way.
+  // Both cards show answers and grades the same way; a Help request has no answer body.
   const mountAnswered: NonNullable<PluginQuestionRenderer["mountAnswered"]> = (container, props) => {
     if (props.signal.aborted) return;
     const root = cardRoot(container);
     const untrack = trackCard(props.questionId, root);
-    const answer = mountMarkdown(ctx.ui, root, answerText(props.input.payload as unknown as DesignPayload, props.answer as unknown as DesignAnswer), props.signal);
+    const help = isHelpAnswer(props.answer);
+    const answer = help
+      ? null
+      : mountMarkdown(ctx.ui, root, answerText(props.input.payload as unknown as DesignPayload, props.answer as unknown as DesignAnswer), props.signal);
 
-    const view = gradeView(props.grading, readConfidence(props.answer));
+    const view = help ? HELP_VIEW : gradeView(props.grading, readConfidence(props.answer), props.contractVersion);
     const badgeSlot = container.ownerDocument.createElement("span");
     (props.headerContainer ?? root).append(badgeSlot);
     const color = TONE_COLORS[view.tone];
@@ -455,7 +556,7 @@ export function registerDesignCards(ctx: PluginFrontendContext, openPanel: () =>
     }
     return () => {
       badge.dispose();
-      answer.dispose();
+      answer?.dispose();
       badgeSlot.remove();
       untrack();
       root.remove();
