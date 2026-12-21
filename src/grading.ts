@@ -86,7 +86,7 @@ const DESIGN_DESCRIPTION =
 
 const PICK_DESCRIPTION =
   'Rederive plugin: "which option fits" on the loaded rederive problem, as a card that grades the pick, with a thinking box for their reasoning. ' +
-  "Use it as the second step of help (after a first help reply) or when \"which option fits\": pass the problem's options with its letters, in its order, and never list them in a message: the card shows them. " +
+  "Use it when the learner asks which option fits, after a first help reply, or after an answer that fails the problem so far: pass the problem's options with its letters, in its order, and never list them in a message: the card shows them. " +
   SHARED_RULES;
 
 // ---------------------------------------------------------------------------

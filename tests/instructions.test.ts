@@ -138,6 +138,12 @@ test("worker instructions explain what makes a good Scene and opening question",
   assert.equal((WORKER_INSTRUCTIONS.match(/No solution or technique terms/g) ?? []).length, 0, "the rule above already covers it");
 });
 
+test("worker instructions ask for zero to three background ideas without naming the technique", () => {
+  assert.match(WORKER_INSTRUCTIONS, /- backgroundIdeas: .*zero to three.*name.*explanation/i);
+  assert.match(WORKER_INSTRUCTIONS, /backgroundIdeas:[^\n]*Never include the problem's technique/i);
+  assert.doesNotMatch(WORKER_INSTRUCTIONS, /- title and problem:[^\n]*background/i);
+});
+
 test("the prober asks which parts once, only for a partly-written repo, and names folders only there", () => {
   const text = proberInstructions(base);
   assert.match(text, /wrote only part of it.*rederive or onboarding.*"Which parts did you write\?".*top-level folders/);
@@ -270,16 +276,23 @@ test("'show me' gets a sketch with the gap or a skip first; an explained design 
 test("help has an order: comparison, gapped diagram and smaller question, then pick card explained through the Scene, then existing offers", () => {
   for (const text of [modeRules("rederive"), modeRules("onboarding")]) {
     assert.match(text, /Help, in this order/);
-    assert.match(text, /Help request \(the card says "Asked for help"; the answer is \{"help": true\}\)/);
-    assert.match(text, /typed "I don't know" gets an everyday comparison, a diagram with the missing piece left out \(sketch rules in 6\), and a smaller question on the rederive_ask_design card/);
-    assert.match(text, /Second: the pick card/);
+    assert.equal((text.match(/\{"help": true\}/g) ?? []).length, 1, "the Help request answer shape is stated once");
+    assert.equal((text.match(/Asked for help/g) ?? []).length, 1, "the Help request routing is stated once");
+    assert.match(text, /On a Help request \(answer \{"help": true\}, shown as "Asked for help", no grade\)/);
+    assert.match(text, /typed "I don't know": give an everyday comparison of the situation only \(never one that works like the missing piece\)/);
+    assert.match(text, /a diagram with the missing piece left out \(sketch rules in 6\)/);
+    assert.match(text, /a smaller question on the rederive_ask_design card, except a question about their own part, which stays on ask_user_question/);
+    assert.match(text, /if they are lost on a concept rather than the design idea, use 7/);
+    assert.match(text, /If they are still lost, or an answer fails the problem so far, lay out the problem's options on a rederive_ask_pick card/);
+    assert.match(text, /On the pick card, if they ask for help or are still lost, explain the options through the Scene without saying or hinting which one fits, and ask again/);
+    assert.match(text, /After that, the existing offers apply: a skip, or an explanation if they still want one/);
     const comparison = text.indexOf("everyday comparison");
-    const pickCard = text.indexOf("Second: the pick card");
-    const explainOptions = text.indexOf("explain the options through the Scene and ask again");
-    const offers = text.indexOf("After that, the existing offers apply: a skip, or an explanation if they still want one");
-    assert.ok(comparison !== -1 && comparison < pickCard && pickCard < explainOptions && explainOptions < offers);
+    const failsTrigger = text.indexOf("fails the problem so far");
+    const explainOptions = text.indexOf("without saying or hinting which one fits");
+    const offers = text.indexOf("After that, the existing offers apply");
+    assert.ok(comparison !== -1 && comparison < failsTrigger && failsTrigger < explainOptions && explainOptions < offers);
     assert.match(text, /A Help request doesn't count towards the two wrong answers in a row, and neither does a typed "I don't know"/);
-    assert.match(text, /When logging, note the ideas the learner needed help with in struggled with; the log format doesn't change/);
+    assert.doesNotMatch(text, /When logging, note the ideas/);
     assert.doesNotMatch(text, /Stuck on the design idea/);
   }
 });

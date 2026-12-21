@@ -7,15 +7,14 @@ export type { GradeView } from "./names.ts";
 
 /**
  * Version 2 added the confidence picker; version 3 added a Help request to the answer.
- * The browser still shows older cards and keeps a card left open during an update on its
- * original contract; the backend answers only the current version, as the host requires.
+ * A card left open across the update is unavailable: the host shows "Question unavailable"
+ * with "Dismiss question", because the backend supports only its exact contract version;
+ * the learner dismisses it and the tutor asks again. Answered version 1 and 2 cards display.
  */
 export const CARD_CONTRACT_VERSION = 3;
-/** Version 2 added the confidence picker. */
-export const CONFIDENCE_CONTRACT_VERSION = 2;
 /** Version 3 added the Help request. */
 export const HELP_CONTRACT_VERSION = 3;
-export const SHOWN_CONTRACT_VERSIONS = [1, CONFIDENCE_CONTRACT_VERSION, CARD_CONTRACT_VERSION];
+export const SHOWN_CONTRACT_VERSIONS = [1, 2, 3];
 
 export const DESIGN_QUESTION = {
   typeId: "rederive-design",
@@ -108,20 +107,12 @@ export const HELP_VIEW: GradeView = { badge: "Asked for help", tone: "none", det
 /**
  * The answered card's badge and line. Any grading error reads "Not graded": the teacher
  * judges it. With a confidence, the badge says how sure they were: "Breaks · 90% sure".
- * A Help request is neutral and ignores confidence. Cards before version 3 keep the
- * old "solve the problem" wording for a model grade that failed the problem itself.
+ * Callers handle a Help request first. Cards before version 3 keep the old "solve the
+ * problem" wording for a model grade that failed the problem itself.
  */
-export function gradeView(outcome: unknown, confidence: Confidence | null = null, contractVersion: number = CARD_CONTRACT_VERSION): GradeView {
-  if (outcomeHasHelp(outcome)) return HELP_VIEW;
+export function gradeView(outcome: unknown, confidence: Confidence | null, contractVersion: number): GradeView {
   const view = verdictView(outcome, contractVersion);
   return confidence === null ? view : { ...view, badge: `${view.badge} · ${confidence}% sure` };
-}
-
-function outcomeHasHelp(outcome: unknown): boolean {
-  const result = typeof outcome === "object" && outcome !== null && "result" in outcome
-    ? (outcome as { result: unknown }).result
-    : null;
-  return typeof result === "object" && result !== null && (result as { help?: unknown }).help === true;
 }
 
 function verdictView(outcome: unknown, contractVersion: number): GradeView {

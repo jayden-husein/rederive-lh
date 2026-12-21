@@ -149,7 +149,9 @@ test("the payload schemas have no room for an answer key", () => {
   assert.equal(Value.Check(DesignPayloadSchema, { problemId: "D2", constraintsGiven: 1 }), true);
   assert.equal(Value.Check(DesignPayloadSchema, { problemId: "D2", constraintsGiven: 1, options: two }), false, "options go on the pick card");
   assert.equal(Value.Check(DesignPayloadSchema, { problemId: "D2", constraintsGiven: 1, real: "A" }), false);
+  assert.equal(Value.Check(DesignPayloadSchema, { problemId: "D2", constraintsGiven: 1, backgroundIdeas: [] }), false);
   assert.equal(Value.Check(PickPayloadSchema, { problemId: "D2", constraintsGiven: 1, options: two }), true);
+  assert.equal(Value.Check(PickPayloadSchema, { problemId: "D2", constraintsGiven: 1, options: two, backgroundIdeas: [] }), false);
   assert.equal(Value.Check(PickPayloadSchema, { problemId: "D2", constraintsGiven: 1 }), false, "a pick card needs options");
   assert.equal(Value.Check(PickPayloadSchema, { problemId: "D2", constraintsGiven: 1, options: [{ letter: "A", text: "x", real: true }, two[1]] }), false);
   assert.equal(Value.Check(DesignAnswerSchema, { design: "a table" }), true);
@@ -169,7 +171,7 @@ test("answers may carry a confidence, only at the host picker's stops", () => {
 
 test("a Help request is a third answer shape under a new card contract version", () => {
   assert.equal(CARD_CONTRACT_VERSION, 3);
-  assert.deepEqual(SHOWN_CONTRACT_VERSIONS, [1, 2, CARD_CONTRACT_VERSION]);
+  assert.deepEqual(SHOWN_CONTRACT_VERSIONS, [1, 2, 3]);
   assert.equal(DESIGN_QUESTION.contractVersion, CARD_CONTRACT_VERSION);
   assert.equal(PICK_QUESTION.contractVersion, CARD_CONTRACT_VERSION);
   assert.equal(Value.Check(DesignAnswerSchema, { help: true }), true);
@@ -197,8 +199,7 @@ test("a model grade that misses the question says answer on version 3 cards, and
   );
 });
 
-test("Asked for help is neutral, has no detail or confidence, and has no answer text", () => {
-  assert.deepEqual(gradeView({ result: { help: true } }, 90), { badge: "Asked for help", tone: "none", detail: null });
+test("a Help request has no answer text", () => {
   assert.equal(answerText({ problemId: "D2", constraintsGiven: 1 }, { help: true }), "");
 });
 
@@ -208,9 +209,9 @@ test("confidence steps one stop with ←/→, held at the ends", () => {
 
 test("the answered badge says how sure they were; without a confidence it's unchanged", () => {
   const breaks = { result: { verdict: "breaks", failedAt: 1, constraint: "c1", gradedBy: "model" } };
-  assert.equal(gradeView(breaks, 90).badge, "Breaks · 90% sure");
-  assert.equal(gradeView(breaks).badge, "Breaks");
-  assert.equal(gradeView({ error: "x" }, 50).badge, "Not graded · 50% sure");
+  assert.equal(gradeView(breaks, 90, 3).badge, "Breaks · 90% sure");
+  assert.equal(gradeView(breaks, null, 3).badge, "Breaks");
+  assert.equal(gradeView({ error: "x" }, 50, 3).badge, "Not graded · 50% sure");
 });
 
 test("the grader never sees the confidence", async () => {
@@ -371,25 +372,25 @@ test("validation: a pick must be one of the card's letters, a design must have t
 // What the card shows.
 
 test("the card shows the verdict and the constraint, and 'Not graded' on any error", () => {
-  assert.deepEqual(gradeView({ result: { verdict: "holds", failedAt: null, constraint: null, gradedBy: "map" } }), { badge: "Holds up so far", tone: "good", detail: null });
-  assert.deepEqual(gradeView({ result: { verdict: "breaks", failedAt: 1, constraint: "Ten thousand pages.", gradedBy: "model" } }), {
+  assert.deepEqual(gradeView({ result: { verdict: "holds", failedAt: null, constraint: null, gradedBy: "map" } }, null, 3), { badge: "Holds up so far", tone: "good", detail: null });
+  assert.deepEqual(gradeView({ result: { verdict: "breaks", failedAt: 1, constraint: "Ten thousand pages.", gradedBy: "model" } }, null, 3), {
     badge: "Breaks", tone: "bad", detail: "Breaks on: Ten thousand pages.",
   });
-  assert.deepEqual(gradeView({ result: { verdict: "partly", failedAt: 0, constraint: null, gradedBy: "model" } }), {
+  assert.deepEqual(gradeView({ result: { verdict: "partly", failedAt: 0, constraint: null, gradedBy: "model" } }, null, 3), {
     badge: "Partly holds", tone: "mid", detail: "Doesn't fully answer the question yet.",
   });
-  assert.deepEqual(gradeView({ result: { verdict: "breaks", failedAt: 0, constraint: null, gradedBy: "model" } }), {
+  assert.deepEqual(gradeView({ result: { verdict: "breaks", failedAt: 0, constraint: null, gradedBy: "model" } }, null, 3), {
     badge: "Breaks", tone: "bad", detail: "Doesn't answer the question yet.",
   });
-  assert.deepEqual(gradeView({ result: { verdict: "breaks", failedAt: 0, constraint: null, gradedBy: "map" } }), {
+  assert.deepEqual(gradeView({ result: { verdict: "breaks", failedAt: 0, constraint: null, gradedBy: "map" } }, null, 3), {
     badge: "Breaks", tone: "bad", detail: "Doesn't solve the problem yet.",
   });
-  assert.deepEqual(gradeView({ result: { verdict: "partly", failedAt: 0, constraint: null, gradedBy: "map" } }), {
+  assert.deepEqual(gradeView({ result: { verdict: "partly", failedAt: 0, constraint: null, gradedBy: "map" } }, null, 3), {
     badge: "Partly holds", tone: "mid", detail: "Doesn't fully solve the problem yet.",
   });
-  assert.deepEqual(gradeView({ error: "No cheap model" }), { badge: "Not graded", tone: "none", detail: null });
-  assert.deepEqual(gradeView({ result: { verdict: "nope" } }), { badge: "Not graded", tone: "none", detail: null });
-  assert.deepEqual(gradeView(undefined), { badge: "Not graded", tone: "none", detail: null });
+  assert.deepEqual(gradeView({ error: "No cheap model" }, null, 3), { badge: "Not graded", tone: "none", detail: null });
+  assert.deepEqual(gradeView({ result: { verdict: "nope" } }, null, 3), { badge: "Not graded", tone: "none", detail: null });
+  assert.deepEqual(gradeView(undefined, null, 3), { badge: "Not graded", tone: "none", detail: null });
   assert.equal(readGrade({ verdict: "holds", failedAt: null, constraint: null, gradedBy: "map" })?.verdict, "holds");
 });
 
@@ -414,7 +415,8 @@ test("a picked option shows with its letter; a why saved by the earlier card sti
 test("each tool says which questions it's for; options never go in a chat message", () => {
   const pick = createPickQuestionType(fakeDeps().deps).teach!.description;
   const design = createDesignQuestionType(fakeDeps().deps).teach!.description;
-  assert.match(pick, /second step of help/);
+  assert.match(pick, /asks which option fits/);
+  assert.match(pick, /fails the problem so far/);
   assert.match(pick, /pass the problem's options/);
   assert.match(pick, /never list them in a message/);
   for (const description of [design, pick]) {

@@ -63,6 +63,7 @@ export const OPERATIONS = {
   cancelStart: "cancel-start",
   getLog: "get-log",
   getPanel: "get-panel",
+  getBackgroundIdeas: "get-background-ideas",
   claimPanelOpen: "claim-panel-open",
   pendingStart: "pending-start",
   clearStart: "clear-start",
@@ -75,6 +76,12 @@ export interface PendingStart {
   repoName: string;
   /** When the button was pressed; clearing checks it so a newer press survives. */
   stamp: string;
+}
+
+/** One background idea, shown under "Good to know" on a graded card. */
+export interface BackgroundIdea {
+  name: string;
+  explanation: string;
 }
 
 /** The answered card's badge wording, tone and constraint line. */

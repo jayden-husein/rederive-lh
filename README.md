@@ -59,10 +59,13 @@ Claude Code skill by Eric Zou, into LearnHarness.
   LearnHarness's thinking box. Option picks are graded from the map without a
   model call; free text is graded by your cheap model slot. The answer key stays
   in the plugin's backend.
-- **Help that doesn't spoil it.** Stuck on the idea? The tutor narrows the options
-  or draws a sketch of the parts and where the constraint breaks, never the
-  missing piece. Stuck because you don't know what a mutex or an index is? It
-  teaches that concept, checks it with a quiz, and returns to the same problem.
+- **Help that doesn't spoil it.** Stuck on a question? Choose **I'm lost**, or say
+  you don't know: the tutor gives an everyday comparison of the situation, a
+  sketch of the parts with the missing piece left out, and a smaller question. If
+  you're still lost, it lays out the options, then explains them through the Scene
+  without hinting which one fits, before offering a skip or an explanation. Stuck
+  because you don't know what a mutex or an index is? It teaches that concept,
+  checks it with a quiz, and returns to the same problem.
 - **Group projects.** Say which folders you wrote. Your parts come first ("how
   does your code handle this, and why?"); your partners' parts are derived cold.
 - **A panel beside the chat.** It shows the current problem, the constraints so far,

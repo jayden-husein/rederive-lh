@@ -99,6 +99,7 @@ test("backend registers the worker, tools, instructions and frontend operations"
     "claim-panel-open",
     "clear-start",
     "dismiss-update-notice",
+    "get-background-ideas",
     "get-log",
     "get-panel",
     "get-settings",
