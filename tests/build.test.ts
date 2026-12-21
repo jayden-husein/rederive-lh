@@ -176,7 +176,7 @@ function fakeElement(): any {
   };
 }
 
-test("frontend registers the tool cards, settings page and the top-bar actions", async () => {
+test("frontend registers the tool cards, settings page and actions", async () => {
   const frontend = await import(pathToFileURL(join(dist, "main.js")).href);
   const renderers: string[] = [];
   const actions: { id: string; shortcut?: { defaultBinding?: string } }[] = [];
@@ -231,7 +231,6 @@ test("frontend registers the tool cards, settings page and the top-bar actions",
     ["rederive-panel", undefined],
   ]);
   assert.deepEqual(placements.map((p) => [p.actionId, p.location, p.sessions]), [
-    ["rederive-repo", "top-bar", ["teaching"]],
     ["rederive-panel", "top-bar", ["teaching"]],
   ]);
   assert.deepEqual(sidePanels.map((p) => [p.id, p.title]), [["rederive-panel", "Rederive panel"]]);

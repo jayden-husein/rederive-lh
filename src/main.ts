@@ -1,6 +1,6 @@
 // Frontend entry: activated once per LearnHarness window while the plugin is enabled.
-// Collapsed tool cards that never show the map, the settings page (rows and updates), and
-// the "Rederive this repo" top-bar action.
+// Collapsed tool cards that never show the map, the settings page (rows and updates), the
+// Rederive panel, and the "Rederive this repo" dialog (opened from the panel or its shortcut).
 import type {
   PluginActionContext,
   PluginFrontendContext,
@@ -10,7 +10,6 @@ import type {
 } from "learnharness-plugin-api";
 import { cardText, RENDERED_TOOLS } from "./cards.ts";
 import { registerDesignCards } from "./design-view.ts";
-import { sourceFromDraft } from "./draft.ts";
 import {
   DEFAULT_REPO_HAS_TOKEN,
   errorMessage,
@@ -209,8 +208,8 @@ function openUpdateNoticeDialog(ctx: PluginFrontendContext): void {
   );
 }
 
-/** Dialog: confirm the repo, then switch this chat to rederive mode. */
-function openStartDialog(ctx: PluginFrontendContext, chatId: string, initialSource: string): void {
+/** Dialog: confirm the repo, then switch this chat to rederive mode. The repo box always starts empty. */
+function openStartDialog(ctx: PluginFrontendContext, chatId: string): void {
   const dialog = ctx.ui.openDialog(
     {
       title: "Rederive this repo",
@@ -228,7 +227,7 @@ function openStartDialog(ctx: PluginFrontendContext, chatId: string, initialSour
         buttons.append(cancelSlot, startSlot);
         container.append(heading, fieldSlot, status, buttons);
 
-        let source = initialSource;
+        let source = "";
         let busy = false;
         let done = false;
         // Cancel or Escape while the repo opens: ctx.call takes no signal, so tell the backend.
@@ -298,24 +297,18 @@ function openStartDialog(ctx: PluginFrontendContext, chatId: string, initialSour
   );
 }
 
-function registerStartAction(ctx: PluginFrontendContext, settings: { current: Settings }): void {
+function registerStartAction(ctx: PluginFrontendContext): void {
   ctx.registerAction({
     id: "rederive-repo",
     name: "Rederive this repo",
     icon: ICON,
     shortcut: { scope: { sessions: ["teaching"] }, defaultBinding: "mod+shift+r" },
     disabled: (context: PluginActionContext) => !("kind" in context) || context.kind !== "teaching",
-    run: async (context) => {
+    run: (context) => {
       if (!("kind" in context) || context.surface !== "session" || context.kind !== "teaching") return;
-      // A folder attached in the composer (path only) wins over the default repo.
-      const attached = sourceFromDraft(context.view.composer.text);
-      // Prefer fresh settings, but open the dialog even if the backend call fails.
-      const latest = await ctx.call<Settings>(OPERATIONS.getSettings).catch(() => settings.current);
-      settings.current = latest;
-      openStartDialog(ctx, context.sessionId, attached ?? latest.defaultRepo);
+      openStartDialog(ctx, context.sessionId);
     },
   });
-  ctx.placeAction({ id: "rederive-repo-top-bar", actionId: "rederive-repo", location: "top-bar", sessions: ["teaching"] });
 }
 
 /**
@@ -350,8 +343,8 @@ export function activate(ctx: PluginFrontendContext): void {
   const settings = { current: { ...PLACEHOLDER_SETTINGS } };
   registerCards(ctx);
   registerSettingsPage(ctx, settings);
-  registerStartAction(ctx, settings);
-  const openPanel = registerPanel(ctx, ICON);
+  registerStartAction(ctx);
+  const openPanel = registerPanel(ctx, ICON, (chatId) => openStartDialog(ctx, chatId));
   registerDesignCards(ctx, openPanel);
   registerRestartNote(ctx);
   // One-time notice, decided in the backend at activation.

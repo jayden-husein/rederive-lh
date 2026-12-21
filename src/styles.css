@@ -70,6 +70,7 @@
   overflow-wrap: anywhere;
 }
 .rederive-panel .rederive-panel-content { display: flex; flex-direction: column; gap: 1rem; min-width: 0; }
+.rederive-panel .rederive-panel-norepo { display: flex; flex-direction: column; align-items: flex-start; gap: 0.75rem; min-width: 0; }
 .rederive-panel .rederive-panel-footer {
   position: sticky;
   bottom: 0;
@@ -77,7 +78,10 @@
   margin-top: auto;
   padding: 0.75rem 0 1rem;
   display: flex;
-  flex-direction: column;
+  flex-direction: row;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.5rem;
   background: var(--background, Canvas);
   border-top: 1px solid var(--border, #8886);
 }

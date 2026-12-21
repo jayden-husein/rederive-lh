@@ -5,12 +5,12 @@ import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { test } from "node:test";
 import { fileURLToPath } from "node:url";
-import type { PluginFrontendContext, PluginSidePanelContext } from "learnharness-plugin-api";
+import type { PluginFrontendContext, PluginSettingsRow, PluginSidePanelContext } from "learnharness-plugin-api";
 import { activate } from "../src/main.ts";
 import { OPERATIONS, PANEL_REFRESH_TOPIC } from "../src/names.ts";
 import { FakeDocument, type FakeElement } from "./fake-dom.ts";
 
-const NO_REPO = "No repo is open in this chat. Use “Rederive this repo” first.";
+const NO_REPO = "No repo is open in this chat.";
 const SETTINGS = { defaultMode: "auto", defaultRepo: "" };
 
 /** Let every promise that is ready run. */
@@ -23,33 +23,41 @@ interface PendingPanelCall {
 }
 
 /** Activate the frontend, capturing its side panel, actions and host listeners. */
-function activateFrontend() {
+function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {}) {
   let panelDef: {
     id: string;
     title: string;
     mount(container: HTMLElement, context: PluginSidePanelContext): void | (() => void);
   } | null = null;
   const opened: unknown[] = [];
-  const actions: { id: string; name: string; disabled?: unknown; run: (context: any) => unknown }[] = [];
+  const actions: { id: string; name: string; disabled?: unknown; shortcut?: { defaultBinding?: string }; run: (context: any) => unknown }[] = [];
   const placements: { actionId: string; location: string; sessions?: string[] }[] = [];
   const appListeners: ((event: any) => void)[] = [];
   const notificationListeners: ((event: any) => void)[] = [];
   const resyncListeners: (() => void)[] = [];
   const panelCalls: PendingPanelCall[] = [];
   const logCalls: PendingPanelCall[] = [];
-  const buttons: { element: FakeElement; label: string; variant?: string; disposed: number }[] = [];
+  const startCalls: PendingPanelCall[] = [];
+  const settingsRows: { rows: PluginSettingsRow[] }[] = [];
+  const calls: string[] = [];
+  const buttons: { element: FakeElement; label: string; variant?: string; size?: string; disposed: number }[] = [];
   const dialogs: { props: any; disposed: number }[] = [];
   const ctx = {
     signal: new AbortController().signal,
     call: (operation: string, input?: unknown) => {
+      calls.push(operation);
       if (operation === OPERATIONS.getUpdateNotice) return Promise.resolve(false);
-      if (operation === OPERATIONS.getSettings) return Promise.resolve({ ...SETTINGS });
+      if (operation === OPERATIONS.getSettings) return Promise.resolve({ ...SETTINGS, ...options.settings });
       if (operation === OPERATIONS.getPanel) {
         return new Promise<unknown>((resolve, reject) => panelCalls.push({ input, resolve, reject }));
       }
       if (operation === OPERATIONS.getLog) {
         return new Promise<unknown>((resolve, reject) => logCalls.push({ input, resolve, reject }));
       }
+      if (operation === OPERATIONS.startRederive) {
+        return new Promise<unknown>((resolve, reject) => startCalls.push({ input, resolve, reject }));
+      }
+      if (operation === OPERATIONS.cancelStart) return Promise.resolve(null);
       return Promise.reject(new Error(`not faked: ${operation}`));
     },
     registerSidePanel: (def: typeof panelDef) => {
@@ -96,12 +104,12 @@ function activateFrontend() {
       };
     },
     ui: {
-      mountButton: (slot: FakeElement, props: { label: string; variant?: string; onClick: () => unknown }) => {
+      mountButton: (slot: FakeElement, props: { label: string; variant?: string; size?: string; onClick: () => unknown }) => {
         const element = slot.ownerDocument.createElement("button");
         element.textContent = props.label;
         element.addEventListener("click", () => props.onClick());
         slot.append(element);
-        const entry = { element, label: props.label, variant: props.variant, disposed: 0 };
+        const entry = { element, label: props.label, variant: props.variant, size: props.size, disposed: 0 };
         buttons.push(entry);
         return {
           update: (next: { label?: string }) => {
@@ -115,6 +123,16 @@ function activateFrontend() {
             entry.disposed++;
             element.remove();
           },
+        };
+      },
+      mountSettingsRows: (_slot: FakeElement, props: { rows: PluginSettingsRow[] }) => {
+        const entry = { rows: props.rows };
+        settingsRows.push(entry);
+        return {
+          update: (next: { rows: PluginSettingsRow[] }) => {
+            entry.rows = next.rows;
+          },
+          dispose: () => undefined,
         };
       },
       openDialog: (props: any) => {
@@ -160,6 +178,9 @@ function activateFrontend() {
     placements,
     panelCalls,
     logCalls,
+    startCalls,
+    settingsRows,
+    calls,
     buttons,
     dialogs,
     mount,
@@ -192,14 +213,29 @@ test("the Rederive panel action sits in every teaching chat's top bar and opens 
   assert.equal(app.opened.length, 1);
 });
 
-test("with no repo open the panel says to use Rederive this repo first", async () => {
+const noRepoOf = (container: FakeElement): FakeElement =>
+  container.findAll("div").find((d) => d.className === "rederive-panel-norepo")!;
+
+test("with no repo open the panel shows a short line and the main Rederive this repo button", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
   assert.equal(app.panelCalls.length, 1);
   assert.deepEqual(app.panelCalls[0]!.input, { chatId: "c1" });
   app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
   await settle();
-  assert.ok(collectText(container).includes(NO_REPO));
+  const text = collectText(container);
+  assert.ok(text.includes(NO_REPO));
+  assert.doesNotMatch(text, /top bar/);
+  assert.equal(footerOf(container).style.display, "none");
+  const noRepo = noRepoOf(container);
+  assert.equal(noRepo.style.display, "");
+  const main = noRepo.findAll("button").find((b) => b.textContent === "Rederive this repo");
+  assert.ok(main, "a main Rederive this repo button in the panel");
+  const entry = app.buttons.find((b) => b.element === main)!;
+  assert.equal(entry.variant, undefined);
+  main.fire("click");
+  assert.equal(app.dialogs.length, 1);
+  assert.equal(app.dialogs[0]!.props.title, "Rederive this repo");
 });
 
 test("the panel shows the problem title, text and constraints as plain text", async () => {
@@ -560,22 +596,50 @@ test("Finished and Skipped render in order and mark explained problems", async (
 const footerOf = (container: FakeElement): FakeElement =>
   container.findAll("div").find((d) => d.className === "rederive-panel-footer")!;
 
-test("Open full log is hidden while loading, with no repo open, and when the first load failed", async () => {
+test("with a repo open the footer shows a quieter Rederive this repo beside Open full log, and the main button is hidden", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({
+    repoName: "tiny",
+    problem: null,
+    constraints: [],
+    attempts: [],
+    finished: [],
+    skipped: [],
+  });
+  await settle();
+  const footer = footerOf(container);
+  assert.equal(footer.style.display, "");
+  assert.equal(noRepoOf(container).style.display, "none");
+  const footerButtons = app.buttons.filter((b) => footer.contains(b.element));
+  assert.deepEqual(footerButtons.map((b) => b.label), ["Rederive this repo", "Open full log"]);
+  assert.equal(footerButtons[0]!.variant, "ghost");
+  assert.equal(footerButtons[0]!.size, "sm");
+  assert.equal(footerButtons[1]!.variant, "outline");
+  footerButtons[0]!.element.fire("click");
+  assert.equal(app.dialogs.length, 1);
+  assert.equal(app.dialogs[0]!.props.title, "Rederive this repo");
+});
+
+test("the footer and no-repo block are hidden while loading and when the first load failed", async () => {
   const loadingApp = activateFrontend();
   const loading = loadingApp.mount("c1");
-  assert.equal(loadingApp.buttons.length, 1);
   assert.equal(footerOf(loading.container).style.display, "none");
+  assert.equal(noRepoOf(loading.container).style.display, "none");
   loadingApp.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
   await settle();
   assert.equal(footerOf(loading.container).style.display, "none");
+  assert.equal(noRepoOf(loading.container).style.display, "");
+  assert.equal(loadingApp.buttons.length, 3);
 
   const failedApp = activateFrontend();
   const failed = failedApp.mount("c1");
   failedApp.panelCalls[0]!.reject(new Error("first load failed"));
   await settle();
   assert.match(collectText(failed.container), /first load failed/);
-  assert.equal(failedApp.buttons.length, 1);
   assert.equal(footerOf(failed.container).style.display, "none");
+  assert.equal(noRepoOf(failed.container).style.display, "none");
+  assert.equal(failedApp.buttons.length, 3);
 });
 
 test("a visible Open full log is hidden when a refetch has no repo open", async () => {
@@ -595,6 +659,7 @@ test("a visible Open full log is hidden when a refetch has no repo open", async 
   app.panelCalls[1]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
   await settle();
   assert.equal(footerOf(container).style.display, "none");
+  assert.equal(noRepoOf(container).style.display, "");
   assert.match(collectText(container), /No repo is open/);
 });
 
@@ -611,9 +676,11 @@ test("Open full log keeps focus and is not remounted when the panel redraws; cle
   };
   app.panelCalls[0]!.resolve(view);
   await settle();
-  assert.deepEqual(app.buttons.map((b) => b.label), ["Open full log"]);
-  assert.equal(app.buttons[0]!.variant, "outline");
-  const logButton = app.buttons[0]!.element;
+  const footerButtons = app.buttons.filter((b) => footerOf(container).contains(b.element));
+  assert.deepEqual(footerButtons.map((b) => b.label), ["Rederive this repo", "Open full log"]);
+  const logEntry = footerButtons.find((b) => b.label === "Open full log")!;
+  assert.equal(logEntry.variant, "outline");
+  const logButton = logEntry.element;
   assert.equal(container.findAll("button").filter((b) => b.textContent === "Open full log").length, 1);
   logButton.focus();
   assert.equal(container.ownerDocument.activeElement, logButton);
@@ -621,15 +688,15 @@ test("Open full log keeps focus and is not remounted when the panel redraws; cle
   app.fireAppEvent({ type: "record-changed", chatId: "c1" });
   app.panelCalls[1]!.resolve({ ...view, problem: { title: "New title", text: "New text" } });
   await settle();
-  assert.equal(app.buttons.length, 1, "the button is not remounted on redraw");
-  assert.equal(app.buttons[0]!.element, logButton);
+  assert.equal(app.buttons.length, 3, "the buttons are not remounted on redraw");
+  assert.equal(logEntry.element, logButton);
   assert.ok(container.contains(logButton), "the same button stays attached after redraw");
-  assert.equal(app.buttons[0]!.disposed, 0, "no leaked button on redraw");
+  assert.equal(app.buttons.every((b) => b.disposed === 0), true, "no leaked button on redraw");
   assert.equal(container.ownerDocument.activeElement, logButton);
   assert.match(collectText(container), /New title/);
 
   cleanup?.();
-  assert.equal(app.buttons[0]!.disposed, 1);
+  assert.equal(app.buttons.every((b) => b.disposed === 1), true);
 });
 
 test("Open full log opens the log dialog for this chat with path, Copy path and older logs", async () => {
@@ -686,6 +753,83 @@ test("Open full log opens the log dialog for this chat with path, Copy path and 
   assert.match(collectText(errorContainer), /log unavailable/);
 });
 
+test("the Rederive this repo action stays registered for its shortcut with no top-bar placement", () => {
+  const app = activateFrontend();
+  assert.equal(app.placements.some((p) => p.actionId === "rederive-repo"), false);
+  assert.ok(app.placements.some((p) => p.actionId === "rederive-panel" && p.location === "top-bar"));
+  const action = app.actions.find((a) => a.id === "rederive-repo");
+  assert.ok(action, "the Rederive this repo action");
+  assert.equal(action.name, "Rederive this repo");
+  assert.equal(action.shortcut?.defaultBinding, "mod+shift+r");
+});
+
+test("the repo box starts empty from the panel and the shortcut, even with a default repo set or a folder attached", async () => {
+  for (const opener of ["panel", "shortcut"] as const) {
+    const app = activateFrontend({ settings: { defaultRepo: "C:\\code\\default" } });
+    if (opener === "panel") {
+      const { container } = app.mount("c1");
+      app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+      await settle();
+      container.findAll("button").find((b) => b.textContent === "Rederive this repo")!.fire("click");
+    } else {
+      const action = app.actions.find((a) => a.id === "rederive-repo")!;
+      await action.run({
+        placement: "keyboard",
+        surface: "session",
+        sessionId: "c1",
+        kind: "teaching",
+        surfaceTarget: {},
+        view: { composer: { text: "look at `C:\\attached\\folder`" } },
+      });
+    }
+    assert.equal(app.dialogs.length, 1, opener);
+    const dialog = app.dialogs[0]!;
+    assert.equal(dialog.props.title, "Rederive this repo", opener);
+    const dialogContainer = new FakeDocument().createElement("div");
+    dialog.props.content(dialogContainer as unknown as HTMLElement, new AbortController().signal);
+    const field = app.settingsRows.at(-1)!.rows[0] as { key: string; value: string };
+    assert.equal(field.key, "source", opener);
+    assert.equal(field.value, "", opener);
+  }
+});
+
+test("starting from the panel dialog works as before and an open panel updates on the refresh notification", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  await settle();
+  container.findAll("button").find((b) => b.textContent === "Rederive this repo")!.fire("click");
+  const dialog = app.dialogs[0]!;
+  const dialogContainer = new FakeDocument().createElement("div");
+  dialog.props.content(dialogContainer as unknown as HTMLElement, new AbortController().signal);
+  const field = app.settingsRows.at(-1)!.rows[0] as { value: string; onChange(value: string): void };
+  const status = dialogContainer.findAll("p").find((p) => p.getAttribute("role") === "status")!;
+  const startButton = () => dialogContainer.findAll("button").find((b) => b.textContent === "Start")!;
+
+  startButton().fire("click");
+  await settle();
+  assert.equal(status.textContent, "Enter a folder path or git URL.");
+  assert.equal(app.startCalls.length, 0);
+
+  field.onChange("C:\\code\\tiny");
+  startButton().fire("click");
+  await settle();
+  assert.equal(app.startCalls.length, 1);
+  assert.deepEqual(app.startCalls[0]!.input, { chatId: "c1", source: "C:\\code\\tiny" });
+  assert.equal(status.textContent, "Opening the repo…");
+  app.startCalls[0]!.resolve({ repoName: "tiny", warning: null });
+  await settle();
+  assert.match(status.textContent, /Rederive mode is on for "tiny"\. Send any message to start fresh: a note is added in front of it, and the tutor builds a new decision map\./);
+  assert.ok(dialogContainer.findAll("button").some((b) => b.textContent === "Close"));
+
+  app.fireNotification({ pluginId: "rederive-lh", topic: PANEL_REFRESH_TOPIC, data: { chatId: "c1" } });
+  assert.equal(app.panelCalls.length, 2);
+  app.panelCalls[1]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  await settle();
+  assert.equal(footerOf(container).style.display, "");
+  assert.equal(noRepoOf(container).style.display, "none");
+});
+
 test("panel styles use host theme tokens, one column and wrapping", () => {
   const css = readFileSync(join(dirname(dirname(fileURLToPath(import.meta.url))), "src", "styles.css"), "utf8");
   const block = css.slice(css.indexOf(".rederive-panel"));
@@ -707,4 +851,8 @@ test("panel styles use host theme tokens, one column and wrapping", () => {
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*bottom:\s*0/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*margin-top:\s*auto/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*background:\s*var\(--background/);
+  assert.match(block, /\.rederive-panel-footer\s*\{[^}]*flex-direction:\s*row/);
+  assert.match(block, /\.rederive-panel-footer\s*\{[^}]*flex-wrap:\s*wrap/);
+  assert.match(block, /\.rederive-panel-footer\s*\{[^}]*gap:/);
+  assert.match(block, /\.rederive-panel-norepo\s*\{/);
 });

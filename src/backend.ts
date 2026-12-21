@@ -172,8 +172,8 @@ export async function activate(ctx: PluginBackendContext): Promise<void> {
     return saved;
   });
 
-  // Top-bar action: open the repo, switch this chat to rederive and flag a restart. The
-  // frontend puts a note in front of the next message; rederive_status also reports it.
+  // Start action (panel button or shortcut): open the repo, switch this chat to rederive
+  // and flag a restart. The frontend puts a note in front of the next message.
   // Closing the dialog while the repo opens cancels it, a running clone included.
   const opening = new Map<string, AbortController>();
   ctx.handle(OPERATIONS.startRederive, async (input): Promise<StartRederiveResult> => {
