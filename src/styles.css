@@ -155,7 +155,7 @@
 .rederive-panel .rederive-panel-trail-entry[data-state="skipped"] {
   border-color: color-mix(in srgb, var(--border, #8886) 60%, transparent);
 }
-.rederive-panel .rederive-panel-trail-entry[data-state="skipped"] .rederive-panel-trail-title { opacity: 0.6; }
+.rederive-panel .rederive-panel-trail-entry[data-state="skipped"] .rederive-panel-trail-title { color: var(--muted-foreground, #888); }
 .rederive-panel .rederive-panel-trail-title { min-width: 0; overflow-wrap: anywhere; }
 .rederive-panel .rederive-panel-trail-state { color: var(--muted-foreground, #888); font-family: var(--font-ui, inherit); font-size: 0.8125rem; }
 .rederive-panel .rederive-panel-trail-arrow { align-self: center; color: var(--muted-foreground, #888); line-height: 1; }

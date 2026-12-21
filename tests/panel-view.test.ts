@@ -869,7 +869,8 @@ test("panel styles use host theme tokens, one column and wrapping", () => {
   assert.match(block, /\.rederive-panel-trail-entry\[data-state="current"\][^}]*border-color:\s*var\(--primary/);
   assert.match(block, /\.rederive-panel-trail-entry\[data-state="skipped"\][^}]*border-color:\s*color-mix/);
   assert.doesNotMatch(block, /\.rederive-panel-trail-entry\[data-state="skipped"\]\s*\{[^}]*opacity/);
-  assert.match(block, /\.rederive-panel-trail-entry\[data-state="skipped"\]\s+\.rederive-panel-trail-title\s*\{[^}]*opacity:\s*0\.6/);
+  assert.match(block, /\.rederive-panel-trail-entry\[data-state="skipped"\]\s+\.rederive-panel-trail-title\s*\{[^}]*color:\s*var\(--muted-foreground, #888\)/);
+  assert.doesNotMatch(block, /\.rederive-panel-trail-entry\[data-state="skipped"\]\s+\.rederive-panel-trail-title\s*\{[^}]*opacity/);
   assert.match(block, /\.rederive-panel-trail-title\s*\{[^}]*overflow-wrap:\s*anywhere/);
   assert.match(block, /\.rederive-panel-trail-state\s*\{[^}]*color:\s*var\(--muted-foreground/);
   assert.doesNotMatch(block, /\.rederive-panel-trail-entry\s*\{[^}]*color:\s*inherit/);
