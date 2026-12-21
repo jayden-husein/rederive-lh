@@ -218,7 +218,7 @@ test("with no repo open the panel shows a short line and the main Rederive this 
   const { container } = app.mount("c1");
   assert.equal(app.panelCalls.length, 1);
   assert.deepEqual(app.panelCalls[0]!.input, { chatId: "c1" });
-  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], trail: [] });
   await settle();
   const text = collectText(container);
   assert.ok(text.includes(NO_REPO));
@@ -243,8 +243,12 @@ test("the panel shows the problem title, text and constraints as plain text", as
     problem: { title: "<b>Title</b>", text: "<img src=x> Problem text" },
     constraints: ["<i>Constraint</i> one", "Constraint two"],
     attempts: [],
-    finished: [{ title: "<b>Explained</b>", explained: true }, { title: "<i>Derived</i>", explained: false }],
-    skipped: ["<img src=x> Skipped"],
+    trail: [
+      { title: "<b>Root</b>", state: "root" },
+      { title: "<b>Explained</b>", state: "explained" },
+      { title: "<i>Derived</i>", state: "finished" },
+      { title: "<img src=x> Skipped", state: "skipped" },
+    ],
   });
   await settle();
   const text = collectText(container);
@@ -254,7 +258,8 @@ test("the panel shows the problem title, text and constraints as plain text", as
   assert.ok(text.includes("<img src=x> Problem text"));
   assert.ok(text.includes("<i>Constraint</i> one"));
   assert.ok(text.includes("Constraint two"));
-  assert.ok(text.includes("<b>Explained</b>"), "finished title is literal text");
+  assert.ok(text.includes("<b>Root</b>"), "root title is literal text");
+  assert.ok(text.includes("<b>Explained</b>"), "trail title is literal text");
   assert.ok(text.includes("<i>Derived</i>"));
   assert.ok(text.includes("<img src=x> Skipped"), "skipped title is literal text");
   assert.equal(container.findAll("b").length, 0);
@@ -262,25 +267,23 @@ test("the panel shows the problem title, text and constraints as plain text", as
   assert.equal(container.findAll("i").length, 0);
 });
 
-test("the panel says no problem running, no constraints yet and no attempts yet when there are none", async () => {
+test("the panel says no problem running, no constraints yet, no attempts yet and an empty Trail when there are none", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
-  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] });
   await settle();
   const text = collectText(container);
   assert.match(text, /No problem running/);
   assert.match(text, /No constraints yet\./);
   assert.match(text, /Your attempts/);
   assert.match(text, /No attempts yet\./);
-  assert.match(text, /Finished/);
-  assert.match(text, /No finished problems yet\./);
-  assert.match(text, /Skipped/);
-  assert.match(text, /No skipped problems yet\./);
-  for (const line of ["No finished problems yet.", "No skipped problems yet."]) {
-    const muted = container.findAll("p").find((p) => p.textContent === line);
-    assert.ok(muted, `${line} is a muted line`);
-    assert.equal(muted.className, "rederive-panel-muted");
-  }
+  assert.match(text, /Trail/);
+  assert.match(text, /Nothing on the trail yet\./);
+  assert.doesNotMatch(text, /Finished|Skipped/);
+  const muted = container.findAll("p").find((p) => p.textContent === "Nothing on the trail yet.");
+  assert.ok(muted, "the empty Trail line is muted");
+  assert.equal(muted.className, "rederive-panel-muted");
+  assert.equal(container.findAll("div").filter((d) => d.className === "rederive-panel-trail-entry").length, 0);
 });
 
 test("attempts show the shared verdict wording and color, confidence, and pick letter and text", async () => {
@@ -294,8 +297,7 @@ test("attempts show the shared verdict wording and color, confidence, and pick l
       { id: "a2", text: "a table per word", letter: "B", grade: { badge: "Holds up so far · 70% sure", tone: "good", detail: null } },
       { id: "a1", text: "keep a list of pages", letter: null, grade: { badge: "Breaks · 90% sure", tone: "bad", detail: "Breaks on: Visible constraint" } },
     ],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   const text = collectText(container);
@@ -319,8 +321,7 @@ test("HTML-looking attempt text is shown as plain text with its line breaks", as
     problem: null,
     constraints: [],
     attempts: [{ id: "a1", text: answerText, letter: null, grade: { badge: "Not graded", tone: "none", detail: null } }],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   const text = collectText(container);
@@ -337,8 +338,7 @@ test("each attempt is a real button that toggles aria-expanded", async () => {
     problem: null,
     constraints: [],
     attempts: [{ id: "a1", text: "long answer", letter: null, grade: { badge: "Not graded", tone: "none", detail: null } }],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   const buttons = container.findAll("button").filter((b) => b.className === "rederive-panel-attempt");
@@ -364,8 +364,7 @@ test("an expanded attempt stays expanded and keeps focus when a refresh adds a n
     problem: { title: "T", text: "P" },
     constraints: [],
     attempts: [attempt("a1", "older answer")],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   const first = container.findAll("button").find((b) => b.className === "rederive-panel-attempt")!;
@@ -382,8 +381,7 @@ test("an expanded attempt stays expanded and keeps focus when a refresh adds a n
     problem: { title: "T", text: "P" },
     constraints: [],
     attempts: [attempt("a2", "newer answer"), attempt("a1", "older answer")],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   const buttons = container.findAll("button").filter((b) => b.className === "rederive-panel-attempt");
@@ -403,8 +401,7 @@ test("a redraw does not move focus to an attempt when none had it", async () => 
     problem: { title: "T", text: "P" },
     constraints: [],
     attempts: [{ id: "a1", text: "answer", letter: null, grade: { badge: "Not graded", tone: "none" as const, detail: null } }],
-    finished: [],
-    skipped: [],
+    trail: [],
   };
   app.panelCalls[0]!.resolve(view);
   await settle();
@@ -432,8 +429,7 @@ test("Partly holds keeps its shared badge color", async () => {
     problem: null,
     constraints: [],
     attempts: [{ id: "a1", text: "a queue", letter: null, grade: { badge: "Partly holds · 50% sure", tone: "mid", detail: null } }],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   const badge = container.findAll("span").find((s) => s.className === "rederive-panel-badge")!;
@@ -444,7 +440,7 @@ test("the panel refetches on this chat's record and turn changes and on resync",
   const app = activateFrontend();
   app.mount("c1");
   assert.equal(app.panelCalls.length, 1);
-  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] });
   await settle();
 
   app.fireAppEvent({ type: "record-changed", chatId: "c1" });
@@ -464,7 +460,7 @@ test("the panel refetches on this chat's record and turn changes and on resync",
 test("a repo-change notification for this chat refetches the panel", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
-  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], trail: [] });
   await settle();
   assert.match(collectText(container), /No repo is open/);
 
@@ -481,8 +477,7 @@ test("a repo-change notification for this chat refetches the panel", async () =>
     problem: { title: "New repo title", text: "New repo text" },
     constraints: [],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   assert.match(collectText(container), /New repo title/);
@@ -498,8 +493,7 @@ test("a late older reply never replaces a newer one", async () => {
     problem: { title: "Newer title", text: "Newer text" },
     constraints: [],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   assert.match(collectText(container), /Newer title/);
@@ -508,8 +502,7 @@ test("a late older reply never replaces a newer one", async () => {
     problem: { title: "Older title", text: "Older text" },
     constraints: [],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   const text = collectText(container);
@@ -531,8 +524,7 @@ test("a failed refresh keeps the last content; a failed first load shows the err
     problem: { title: "Kept title", text: "Kept text" },
     constraints: ["Kept constraint"],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   assert.match(collectText(container), /Kept title/);
@@ -561,33 +553,55 @@ test("unmounting cleans up listeners and ignores late replies", async () => {
     problem: { title: "Late title", text: "Late text" },
     constraints: [],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   assert.doesNotMatch(collectText(container), /Late title/);
 });
 
-test("Finished and Skipped render in order and mark explained problems", async () => {
+test("the Trail renders in order, joins boxes with arrows and gives every state in words", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
+  const trail = [
+    { title: "Root problem", state: "root" },
+    { title: "First done", state: "finished" },
+    { title: "Second done", state: "explained" },
+    { title: "First skipped", state: "skipped" },
+    { title: "Now", state: "current" },
+  ];
   app.panelCalls[0]!.resolve({
     repoName: "tiny",
     problem: null,
     constraints: [],
     attempts: [],
-    finished: [{ title: "First done", explained: false }, { title: "Second done", explained: true }],
-    skipped: ["First skipped", "Second skipped"],
+    trail,
   });
   await settle();
   const text = collectText(container);
-  assert.ok(text.indexOf("Finished") < text.indexOf("Skipped"), "Finished comes before Skipped");
+  assert.match(text, /Trail/);
+  assert.ok(text.indexOf("Root problem") < text.indexOf("First done"));
   assert.ok(text.indexOf("First done") < text.indexOf("Second done"));
-  assert.ok(text.indexOf("First skipped") < text.indexOf("Second skipped"));
-  const marks = container.findAll("span").filter((s) => s.className === "rederive-panel-explained");
-  assert.equal(marks.length, 1);
-  assert.equal(marks[0]!.textContent.trim(), "explained");
-  assert.ok(text.includes("Second done"));
+  assert.ok(text.indexOf("Second done") < text.indexOf("First skipped"));
+  assert.ok(text.indexOf("First skipped") < text.indexOf("Now"));
+
+  const list = container.findAll("ol").find((o) => o.className === "rederive-panel-trail");
+  assert.ok(list, "the Trail is an ordered list");
+  assert.equal(list.children.length, trail.length);
+  assert.ok(list.children.every((item) => item.tagName === "li" && item.className === "rederive-panel-trail-item"));
+  const boxes = container.findAll("div").filter((d) => d.className === "rederive-panel-trail-entry");
+  assert.equal(boxes.length, 5);
+  assert.deepEqual(boxes.map((b) => b.getAttribute("data-state")), trail.map((entry) => entry.state));
+  for (const box of boxes) {
+    const title = box.findAll("span").find((s) => s.className === "rederive-panel-trail-title");
+    const state = box.findAll("span").find((s) => s.className === "rederive-panel-trail-state");
+    assert.ok(title && state, "each box has a title and its state in words");
+  }
+  const states = container.findAll("span").filter((s) => s.className === "rederive-panel-trail-state");
+  assert.deepEqual(states.map((s) => s.textContent), ["root problem", "finished", "explained", "skipped", "current"]);
+  const arrows = container.findAll("span").filter((s) => s.className === "rederive-panel-trail-arrow");
+  assert.equal(arrows.length, 4);
+  assert.ok(arrows.every((a) => a.textContent === "↓" && a.getAttribute("aria-hidden") === "true"));
+  assert.equal(container.findAll("button").filter((b) => b.className.includes("trail")).length, 0, "boxes do not open anything yet");
 });
 
 const footerOf = (container: FakeElement): FakeElement =>
@@ -601,8 +615,7 @@ test("with a repo open the footer shows a quieter Rederive this repo beside Open
     problem: null,
     constraints: [],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   const footer = footerOf(container);
@@ -623,7 +636,7 @@ test("the footer and no-repo block are hidden while loading and when the first l
   const loading = loadingApp.mount("c1");
   assert.equal(footerOf(loading.container).style.display, "none");
   assert.equal(noRepoOf(loading.container).style.display, "none");
-  loadingApp.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  loadingApp.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], trail: [] });
   await settle();
   assert.equal(footerOf(loading.container).style.display, "none");
   assert.equal(noRepoOf(loading.container).style.display, "");
@@ -647,14 +660,13 @@ test("a visible Open full log is hidden when a refetch has no repo open", async 
     problem: { title: "Old title", text: "Old problem text" },
     constraints: [],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   assert.equal(footerOf(container).style.display, "");
   assert.match(collectText(container), /Old title/);
   app.fireAppEvent({ type: "record-changed", chatId: "c1" });
-  app.panelCalls[1]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  app.panelCalls[1]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], trail: [] });
   await settle();
   assert.equal(footerOf(container).style.display, "none");
   assert.equal(noRepoOf(container).style.display, "");
@@ -671,8 +683,7 @@ test("Open full log keeps focus and is not remounted when the panel redraws; cle
     problem: { title: "T", text: "P" },
     constraints: [],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [],
   };
   app.panelCalls[0]!.resolve(view);
   await settle();
@@ -707,8 +718,7 @@ test("Open full log opens the log dialog for this chat with path, Copy path and 
     problem: null,
     constraints: [],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   app.buttons.find((b) => b.label === "Open full log")!.element.fire("click");
@@ -741,8 +751,7 @@ test("Open full log opens the log dialog for this chat with path, Copy path and 
     problem: null,
     constraints: [],
     attempts: [],
-    finished: [],
-    skipped: [],
+    trail: [],
   });
   await settle();
   errorApp.buttons.find((b) => b.label === "Open full log")!.element.fire("click");
@@ -768,7 +777,7 @@ test("the repo box starts empty from the panel and the shortcut, even with a def
     const app = activateFrontend({ settings: { defaultRepo: "C:\\code\\default" } });
     if (opener === "panel") {
       const { container } = app.mount("c1");
-      app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+      app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], trail: [] });
       await settle();
       container.findAll("button").find((b) => b.textContent === "Rederive this repo")!.fire("click");
     } else {
@@ -796,7 +805,7 @@ test("the repo box starts empty from the panel and the shortcut, even with a def
 test("starting from the panel dialog works as before and an open panel updates on the refresh notification", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
-  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  app.panelCalls[0]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], trail: [] });
   await settle();
   container.findAll("button").find((b) => b.textContent === "Rederive this repo")!.fire("click");
   const dialog = app.dialogs[0]!;
@@ -824,7 +833,7 @@ test("starting from the panel dialog works as before and an open panel updates o
 
   app.fireNotification({ pluginId: "rederive-lh", topic: PANEL_REFRESH_TOPIC, data: { chatId: "c1" } });
   assert.equal(app.panelCalls.length, 2);
-  app.panelCalls[1]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
+  app.panelCalls[1]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [] });
   await settle();
   assert.equal(footerOf(container).style.display, "");
   assert.equal(noRepoOf(container).style.display, "none");
@@ -851,6 +860,21 @@ test("panel styles use host theme tokens, one column and wrapping", () => {
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*bottom:\s*0/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*margin-top:\s*auto/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*background:\s*var\(--background/);
+  assert.match(block, /\.rederive-panel-trail\s*\{[^}]*display:\s*flex/);
+  assert.match(block, /\.rederive-panel-trail\s*\{[^}]*flex-direction:\s*column/);
+  assert.match(block, /\.rederive-panel-trail-item\s*\{[^}]*min-width:\s*0/);
+  assert.match(block, /\.rederive-panel-trail-entry\s*\{[^}]*min-width:\s*0/);
+  assert.match(block, /\.rederive-panel-trail-entry\s*\{[^}]*border:\s*1px solid var\(--border/);
+  assert.match(block, /\.rederive-panel-trail-entry\[data-state="current"\][^}]*background:\s*var\(--muted/);
+  assert.match(block, /\.rederive-panel-trail-entry\[data-state="current"\][^}]*border-color:\s*var\(--primary/);
+  assert.match(block, /\.rederive-panel-trail-entry\[data-state="skipped"\][^}]*border-color:\s*color-mix/);
+  assert.doesNotMatch(block, /\.rederive-panel-trail-entry\[data-state="skipped"\]\s*\{[^}]*opacity/);
+  assert.match(block, /\.rederive-panel-trail-entry\[data-state="skipped"\]\s+\.rederive-panel-trail-title\s*\{[^}]*color:\s*var\(--muted-foreground, #888\)/);
+  assert.doesNotMatch(block, /\.rederive-panel-trail-entry\[data-state="skipped"\]\s+\.rederive-panel-trail-title\s*\{[^}]*opacity/);
+  assert.match(block, /\.rederive-panel-trail-title\s*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(block, /\.rederive-panel-trail-state\s*\{[^}]*color:\s*var\(--muted-foreground/);
+  assert.doesNotMatch(block, /\.rederive-panel-trail-entry\s*\{[^}]*color:\s*inherit/);
+  assert.doesNotMatch(block, /\.rederive-panel-trail-entry\s*\{[^}]*max-width:\s*100%/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*flex-direction:\s*row/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*flex-wrap:\s*wrap/);
   assert.match(block, /\.rederive-panel-footer\s*\{[^}]*gap:/);

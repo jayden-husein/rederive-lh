@@ -36,7 +36,7 @@ test("map.md follows rederive's layout", () => {
     ...sampleMapResult(5),
   };
   const md = renderMapMarkdown(map);
-  assert.match(md, /^# Decision map\nrepo: tiny-search \| built from: abc1234 \| date: 2026-11-14\nroot problem: Finding pages/);
+  assert.match(md, /^# Decision map\nrepo: tiny-search \| built from: abc1234 \| date: 2026-11-14\nroot title: Finding pages fast\nroot problem: Finding pages/);
   assert.match(md, /## D1\. Problem 1\n- Problem: .*\n- Given: .*\n- Constraints, in order:\n {2}1\. Constraint 1 -> breaks: the naive design\n- Decision: technique 1: /);
   assert.match(md, /- Evidence: code only\n$/);
 });
@@ -61,6 +61,19 @@ test("the worker must give files, but maps built before them still load", () => 
     delete d.files;
   }
   assert.doesNotThrow(() => validateMapResult(old));
+});
+
+test("the worker must give a short root title, but stored maps without one still load", () => {
+  const missing = sampleMapResult(5) as { rootTitle?: string };
+  delete missing.rootTitle;
+  assert.equal(Value.Check(DecisionMapResultSchema, missing), false);
+  assert.doesNotThrow(() => validateMapResult(missing));
+  const oldMap: StoredMap = {
+    version: 1, repoName: "tiny-search", builtFrom: null, builtAt: "2026-11-14T10:00:00.000Z", taskId: "t",
+    rootProblem: "Finding pages.",
+    decisions: sampleMapResult(5).decisions,
+  };
+  assert.doesNotMatch(renderMapMarkdown(oldMap), /root title:/);
 });
 
 test("each decision marks exactly one real option, and every other option says where it fails", () => {

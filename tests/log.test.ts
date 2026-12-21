@@ -88,6 +88,11 @@ test("re-skipping moves a problem to the back of the skipped queue", () => {
   assert.deepEqual(parseLog(logOf(skip("D1"), skip("D2"), skip("D1"))).skipped, ["D2", "D1"]);
 });
 
+test("parseLog's order puts each finished or skipped Problem at its latest entry", () => {
+  const progress = parseLog(logOf(skip("D1"), done("D2"), skip("D3"), skip("D1"), done("D2")));
+  assert.deepEqual(progress.order, ["D3", "D1", "D2"]);
+});
+
 test("untouched problems come first in map order, not log order", () => {
   assert.equal(nextProblem(decisions, parseLog(""))?.id, "D1");
   assert.equal(nextProblem(decisions, parseLog(logOf(done("D2"), done("D1"))))?.id, "D3");
