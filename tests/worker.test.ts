@@ -138,6 +138,15 @@ test("the worker definition validates results and the prompt fences repo text", 
   const questionLeak = sampleMapResult(5);
   questionLeak.decisions[2]!.question = "Would TECHNIQUE 3 help here?";
   await assert.rejects(async () => worker.validateResult!(questionLeak, ctx), /D3\.question contains its technique "technique 3"/);
+  const ideaNameLeak = sampleMapResult(5);
+  ideaNameLeak.decisions[0]!.backgroundIdeas = [{ name: "Technique 1 idea", explanation: "A safe line." }];
+  await assert.rejects(async () => worker.validateResult!(ideaNameLeak, ctx), /D1\.backgroundIdeas\[0\]\.name contains its technique "technique 1"/);
+  const ideaLineLeak = sampleMapResult(5);
+  ideaLineLeak.decisions[2]!.backgroundIdeas = [{ name: "A concept", explanation: "Would TECHNIQUE 3 help here?" }];
+  await assert.rejects(async () => worker.validateResult!(ideaLineLeak, ctx), /D3\.backgroundIdeas\[0\]\.explanation contains its technique "technique 3"/);
+  const noIdeas = sampleMapResult(5);
+  noIdeas.decisions[0]!.backgroundIdeas = [];
+  await assert.doesNotReject(async () => worker.validateResult!(noIdeas, ctx));
   // Whole words only: "log" does not match "catalog" or "login".
   const wholeWords = sampleMapResult(5);
   wholeWords.decisions[0]!.decision.technique = "log";

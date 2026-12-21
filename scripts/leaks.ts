@@ -70,8 +70,12 @@ export function leakTerms(map: DecisionMapResult): Map<string, { kind: LeakKind;
   };
   const shared = new Set(words(map.rootProblem));
   for (const d of map.decisions) {
-    // What the teacher may say while posing this problem.
-    const allowed = new Set([...shared, ...words([d.title, d.problem, d.scene ?? "", d.question ?? "", d.given, ...d.constraints.map((c) => c.text)].join(" "))]);
+    // What the teacher may say while posing this problem, and the background ideas the learner may see.
+    const allowed = new Set([...shared, ...words([
+      d.title, d.problem, d.scene ?? "", d.question ?? "", d.given,
+      ...d.constraints.map((c) => c.text),
+      ...(d.backgroundIdeas ?? []).flatMap((idea) => [idea.name, idea.explanation]),
+    ].join(" "))]);
     for (const w of words(d.decision.technique)) {
       if (w.length >= 4 && !STOP.has(w) && !allowed.has(w)) add(w, "technique", d.id);
     }

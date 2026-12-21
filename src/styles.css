@@ -49,6 +49,27 @@
 .rederive-card .rederive-option input { margin: 0.3em 0 0; accent-color: var(--primary, currentColor); flex: none; }
 .rederive-card .rederive-letter { font-weight: 600; flex: none; }
 
+/* "Good to know": a closed disclosure with one plain-text line per background idea. */
+.rederive-card .rederive-good-to-know { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
+.rederive-card .rederive-good-to-know-toggle {
+  align-self: flex-start;
+  padding: 0.125rem 0;
+  border: 0;
+  background: transparent;
+  color: var(--muted-foreground, #888);
+  font: inherit;
+  font-family: var(--font-ui, inherit);
+  font-size: 0.875rem;
+  cursor: pointer;
+}
+.rederive-card .rederive-good-to-know-toggle:hover { color: var(--foreground, inherit); }
+.rederive-card .rederive-good-to-know-toggle:focus-visible { outline: 1px solid var(--ring, var(--muted-foreground, #888)); outline-offset: 2px; }
+.rederive-card .rederive-good-to-know-chevron { display: inline-block; margin-left: 0.35rem; transition: transform 0.15s ease; }
+.rederive-card .rederive-good-to-know-toggle[aria-expanded="true"] .rederive-good-to-know-chevron { transform: rotate(90deg); }
+.rederive-card .rederive-good-to-know-list { list-style: none; display: flex; flex-direction: column; gap: 0.25rem; margin: 0; padding: 0; min-width: 0; }
+.rederive-card .rederive-good-to-know-idea { min-width: 0; overflow-wrap: anywhere; }
+.rederive-card .rederive-good-to-know-name { font-weight: 600; }
+
 /* Answered card: the constraint line under the answer. */
 .rederive-card .rederive-detail { color: var(--muted-foreground, #888); margin: 0; overflow-wrap: anywhere; }
 

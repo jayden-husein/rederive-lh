@@ -138,7 +138,9 @@ test("the payload schemas have no room for an answer key", () => {
   assert.equal(Value.Check(DesignPayloadSchema, { problemId: "D2", constraintsGiven: 1 }), true);
   assert.equal(Value.Check(DesignPayloadSchema, { problemId: "D2", constraintsGiven: 1, options: two }), false, "options go on the pick card");
   assert.equal(Value.Check(DesignPayloadSchema, { problemId: "D2", constraintsGiven: 1, real: "A" }), false);
+  assert.equal(Value.Check(DesignPayloadSchema, { problemId: "D2", constraintsGiven: 1, backgroundIdeas: [] }), false);
   assert.equal(Value.Check(PickPayloadSchema, { problemId: "D2", constraintsGiven: 1, options: two }), true);
+  assert.equal(Value.Check(PickPayloadSchema, { problemId: "D2", constraintsGiven: 1, options: two, backgroundIdeas: [] }), false);
   assert.equal(Value.Check(PickPayloadSchema, { problemId: "D2", constraintsGiven: 1 }), false, "a pick card needs options");
   assert.equal(Value.Check(PickPayloadSchema, { problemId: "D2", constraintsGiven: 1, options: [{ letter: "A", text: "x", real: true }, two[1]] }), false);
   assert.equal(Value.Check(DesignAnswerSchema, { design: "a table" }), true);
