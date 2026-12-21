@@ -18,6 +18,7 @@ export class FakeElement {
   disabled = false;
   scrollTop = 0;
   tabIndex = 0;
+  isConnected = true;
   focusOptions: { preventScroll?: boolean } | null = null;
   scrollCalls: { block?: string; behavior?: string }[] = [];
   rect = { top: 0, bottom: 100, left: 0, right: 100 };

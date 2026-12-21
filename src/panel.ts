@@ -117,7 +117,7 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
   const pending = new Map<string, Card>();
   // The IDs of each Problem's cards in this chat, oldest first.
   const cardIdsByProblem = new Map<string, string[]>();
-  const cardIdsFor = (problemId: string): string[] => [...(cardIdsByProblem.get(problemId) ?? [])];
+  const cardIdsFor = (problemId: string): string[] => cardIdsByProblem.get(problemId) ?? [];
 
   const clearCurrent = () => {
     currentId = null;
@@ -138,7 +138,7 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
         if (!card || !decisions.has(card.problemId)) continue;
         if (card.questionId !== null) {
           const ids = cardIdsByProblem.get(card.problemId) ?? [];
-          if (!ids.includes(card.questionId)) ids.push(card.questionId);
+          ids.push(card.questionId);
           cardIdsByProblem.set(card.problemId, ids);
         }
         if (currentId === card.problemId) {

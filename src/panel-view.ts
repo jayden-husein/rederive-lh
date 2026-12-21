@@ -8,7 +8,7 @@ import type {
   PluginWidgetHandle,
 } from "learnharness-plugin-api";
 import { TONE_COLORS } from "./design-view.ts";
-import { goToCard, oldestCardOnPage, type TrackedCard } from "./question-cards.ts";
+import { goToCard, oldestCardOnPage } from "./question-cards.ts";
 import {
   errorMessage,
   NO_REPO_MESSAGE,
@@ -40,7 +40,6 @@ interface RenderState {
   trailEmpty: HTMLElement | null;
   trailItems: RenderedTrail[];
   popover: { anchor: HTMLButtonElement; handle: PluginWidgetHandle<PluginPopoverProps> } | null;
-  goSignal: AbortSignal;
 }
 
 function muted(doc: Document, text: string): HTMLElement {
@@ -204,23 +203,18 @@ function openTrailPopover(
 ): void {
   const previous = state.popover;
   if (previous && previous.anchor !== rendered.button) disposeTrailPopover(state);
-  let openedHandle: PluginWidgetHandle<PluginPopoverProps> | null = null;
   const handle = ctx.ui.openPopover(
     rendered.button,
     {
       title: rendered.entry.title,
       content: (container) => {
         const doc = container.ownerDocument;
-        const closePopup = () => {
-          if (state.popover?.anchor === rendered.button) disposeTrailPopover(state);
-          else openedHandle?.dispose();
-        };
-        const go = oldestCardOnPage(rendered.entry.cardIds ?? []) === null
+        const go = oldestCardOnPage(rendered.entry.cardIds) === null
           ? null
           : () => {
-              closePopup();
-              const target: TrackedCard | null = oldestCardOnPage(rendered.entry.cardIds ?? []);
-              if (target) goToCard(target, state.goSignal);
+              disposeTrailPopover(state);
+              const target = oldestCardOnPage(rendered.entry.cardIds);
+              if (target) goToCard(target, signal);
             };
         container.replaceChildren(popupContent(doc, rendered.entry.popup, go));
         return () => container.replaceChildren();
@@ -231,7 +225,6 @@ function openTrailPopover(
     },
     { signal },
   );
-  openedHandle = handle;
   // A repeated call on the same anchor makes the host close the open popup and return an
   // inert handle; that popup's onClose has already cleared state.popover.
   if (state.popover !== null || previous?.anchor !== rendered.button) {
@@ -481,10 +474,6 @@ function mountPanel(
   }
   const chatId = context.sessionId;
   const signal = context.signal;
-  const lifetime = new AbortController();
-  const abortLifetime = () => lifetime.abort();
-  if (signal.aborted) lifetime.abort();
-  else signal.addEventListener("abort", abortLifetime, { once: true });
   let requestId = 0;
   let rendered = false;
   let disposed = false;
@@ -496,7 +485,6 @@ function mountPanel(
     trailEmpty: null,
     trailItems: [],
     popover: null,
-    goSignal: lifetime.signal,
   };
 
   const doc = container.ownerDocument;
@@ -573,8 +561,6 @@ function mountPanel(
 
   return () => {
     disposed = true;
-    signal.removeEventListener("abort", abortLifetime);
-    lifetime.abort();
     offEvent();
     offNotification();
     offResync();

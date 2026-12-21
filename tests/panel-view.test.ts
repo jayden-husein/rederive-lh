@@ -303,10 +303,10 @@ test("the panel shows the problem title, text and constraints as plain text", as
     constraints: ["<i>Constraint</i> one", "Constraint two"],
     attempts: [],
     trail: [
-      { title: "<b>Root</b>", state: "root", popup: textPopup("root text") },
-      { title: "<b>Explained</b>", state: "explained", popup: detailsPopup("problem text", "tech", "def", "code", ["a.c"]) },
-      { title: "<i>Derived</i>", state: "finished", popup: detailsPopup("problem text", "tech", "def", "code", ["a.c"]) },
-      { title: "<img src=x> Skipped", state: "skipped", popup: textPopup("skipped scene") },
+      { title: "<b>Root</b>", state: "root", popup: textPopup("root text"), cardIds: [] },
+      { title: "<b>Explained</b>", state: "explained", popup: detailsPopup("problem text", "tech", "def", "code", ["a.c"]), cardIds: [] },
+      { title: "<i>Derived</i>", state: "finished", popup: detailsPopup("problem text", "tech", "def", "code", ["a.c"]), cardIds: [] },
+      { title: "<img src=x> Skipped", state: "skipped", popup: textPopup("skipped scene"), cardIds: [] },
     ],
   });
   await settle();
@@ -640,11 +640,11 @@ test("the Trail renders in order, joins boxes with arrows and gives every state 
   const app = activateFrontend();
   const { container } = app.mount("c1");
   const trail = [
-    { title: "Root problem", state: "root", popup: textPopup("The root problem text") },
-    { title: "First done", state: "finished", popup: detailsPopup("P", "T", "D", "C", ["a.c"]) },
-    { title: "Second done", state: "explained", popup: detailsPopup("P", "T", "D", "C", ["a.c"]) },
-    { title: "First skipped", state: "skipped", popup: textPopup("Skipped scene") },
-    { title: "Now", state: "current", popup: textPopup("Current scene") },
+    { title: "Root problem", state: "root", popup: textPopup("The root problem text"), cardIds: [] },
+    { title: "First done", state: "finished", popup: detailsPopup("P", "T", "D", "C", ["a.c"]), cardIds: [] },
+    { title: "Second done", state: "explained", popup: detailsPopup("P", "T", "D", "C", ["a.c"]), cardIds: [] },
+    { title: "First skipped", state: "skipped", popup: textPopup("Skipped scene"), cardIds: [] },
+    { title: "Now", state: "current", popup: textPopup("Current scene"), cardIds: [] },
   ];
   app.panelCalls[0]!.resolve({
     repoName: "tiny",
@@ -693,7 +693,7 @@ test("clicking a Trail box opens the host popover with no close button and each 
   const app = activateFrontend();
   const { container } = app.mount("c1");
   const trail = [
-    { title: "Root", state: "root", popup: textPopup("<b>Root problem</b>") },
+    { title: "Root", state: "root", popup: textPopup("<b>Root problem</b>"), cardIds: [] },
     {
       title: "Finished",
       state: "finished",
@@ -704,14 +704,16 @@ test("clicking a Trail box opens the host popover with no close button and each 
         "<img src=x> this repo does it",
         ["<b>src/a.ts</b>", "src/very/long/path/without/spaces/that/must/wrap.ts"],
       ),
+      cardIds: [],
     },
     {
       title: "Explained",
       state: "explained",
       popup: detailsPopup("Explained problem", "queue", "waits in line", "uses a queue", ["q.c"]),
+      cardIds: [],
     },
-    { title: "Skipped", state: "skipped", popup: textPopup("<i>Skipped scene</i>") },
-    { title: "Current", state: "current", popup: textPopup("<b>Current scene</b>") },
+    { title: "Skipped", state: "skipped", popup: textPopup("<i>Skipped scene</i>"), cardIds: [] },
+    { title: "Current", state: "current", popup: textPopup("<b>Current scene</b>"), cardIds: [] },
   ];
   app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [], trail });
   await settle();
@@ -752,7 +754,7 @@ const ONE_ROOT_VIEW = {
   problem: null,
   constraints: [],
   attempts: [],
-  trail: [{ title: "Root", state: "root", popup: textPopup("root text") }],
+  trail: [{ title: "Root", state: "root", popup: textPopup("root text"), cardIds: [] }],
 };
 
 test("clicking the same Trail box closes it, and clicking a box never scrolls or focuses the panel itself", async () => {
@@ -841,8 +843,8 @@ test("an open popup is disposed on unmount and when the repo goes away", async (
 test("an open popup survives a panel refresh when its entry hasn't changed; a changed entry replaces its box", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
-  const root = { title: "Root", state: "root", popup: textPopup("root text") };
-  const current = { title: "Current", state: "current", popup: textPopup("scene text") };
+  const root = { title: "Root", state: "root", popup: textPopup("root text"), cardIds: [] };
+  const current = { title: "Current", state: "current", popup: textPopup("scene text"), cardIds: [] };
   app.panelCalls[0]!.resolve({ repoName: "tiny", problem: null, constraints: [], attempts: [], trail: [root, current] });
   await settle();
   const before = trailButtonsOf(container);
@@ -876,7 +878,7 @@ test("an open popup survives a panel refresh when its entry hasn't changed; a ch
     attempts: [],
     trail: [
       { ...root },
-      { title: "Current", state: "finished", popup: detailsPopup("Current problem", "tech", "def", "code", ["a.c"]) },
+      { title: "Current", state: "finished", popup: detailsPopup("Current problem", "tech", "def", "code", ["a.c"]), cardIds: [] },
     ],
   });
   await settle();

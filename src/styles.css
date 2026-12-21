@@ -215,4 +215,5 @@
   cursor: pointer;
 }
 .rederive-popup .rederive-popup-go:hover { background: var(--muted, #8881); }
+/* :focus, not :focus-visible: the host focuses the first popover control on open, including after a pointer click. */
 .rederive-popup .rederive-popup-go:focus { outline: 1px solid var(--ring, var(--foreground, currentColor)); outline-offset: 2px; }

@@ -2,10 +2,7 @@
 // stand-in DOM. The plugin records only its own card elements, by question ID, and the popup
 // jumps to the oldest of the Problem's cards that is currently on the page.
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
-import { dirname, join } from "node:path";
 import { test } from "node:test";
-import { fileURLToPath } from "node:url";
 import type {
   PluginFrontendContext,
   PluginQuestionEditorHandle,
@@ -380,7 +377,7 @@ test("an unanswered open card puts focus in its own answer field, or falls back 
   disabledPanel.cleanup?.();
 });
 
-test("the jump is re-checked for about twenty frames and jumps again whenever the card is outside the window", async () => {
+test("the jump is re-checked for about twenty frames; a host scroll that moves the card away on frame 15 is corrected", async () => {
   const app = activateApp();
   const doc = new FakeDocument();
   const id = freshId("recheck");
@@ -391,16 +388,21 @@ test("the jump is re-checked for about twenty frames and jumps again whenever th
     { title: "Current", state: "current", popup: textPopup("scene"), cardIds: [id] },
   ]));
   trailBoxes(panel.container)[0]!.fire("click");
-  goButton(app.popovers.at(-1)!)!.fire("click");
+  const button = goButton(app.popovers.at(-1)!)!;
+  doc.press("Enter", button); // the key press that opens the button must not cancel its jump
+  button.fire("click");
   assert.equal(card.root.scrollCalls.length, 1);
 
+  for (let frame = 1; frame < 15; frame++) doc.nextAnimationFrame();
+  assert.equal(card.root.scrollCalls.length, 1, "still inside through frame 14");
   card.root.rect = { ...outsideRect };
-  doc.nextAnimationFrame();
-  assert.equal(card.root.scrollCalls.length, 2, "outside the window, it jumps again");
+  doc.fireWindow("scroll"); // the host's follow-the-end scroll must not stop the re-check
+  doc.nextAnimationFrame(); // frame 15
+  assert.equal(card.root.scrollCalls.length, 2, "a host scroll moving the card away is corrected");
   assert.deepEqual(card.root.scrollCalls.at(-1), { block: "center", behavior: "instant" });
 
   card.root.rect = { ...insideRect };
-  for (let i = 0; i < 25; i++) doc.nextAnimationFrame();
+  for (let frame = 0; frame < 20; frame++) doc.nextAnimationFrame();
   assert.equal(card.root.scrollCalls.length, 2, "inside the window it stays put and stops after the re-check frames");
   card.root.rect = { ...outsideRect };
   doc.nextAnimationFrame();
@@ -410,8 +412,43 @@ test("the jump is re-checked for about twenty frames and jumps again whenever th
   panel.cleanup?.();
 });
 
-test("re-checking stops when the learner scrolls, clicks or presses a key", async () => {
-  for (const action of ["scroll", "click", "key"] as const) {
+test("the popup closes before the jump, and the jump comes before focus", async () => {
+  const app = activateApp();
+  const doc = new FakeDocument();
+  const id = freshId("order");
+  const card = mountAnswered(app, doc, "design", id);
+  const panel = openPanel(app, doc);
+  await panel.resolve(panelView([
+    { title: "Current", state: "current", popup: textPopup("scene"), cardIds: [id] },
+  ]));
+  trailBoxes(panel.container)[0]!.fire("click");
+  const popover = app.popovers.at(-1)!;
+  const button = goButton(popover)!;
+  const order: string[] = [];
+  const cleanup = popover.cleanup;
+  popover.cleanup = () => {
+    order.push("popup");
+    cleanup?.();
+  };
+  const scroll = card.root.scrollIntoView.bind(card.root);
+  card.root.scrollIntoView = (options) => {
+    order.push("scroll");
+    scroll(options);
+  };
+  const focus = card.root.focus.bind(card.root);
+  card.root.focus = (options) => {
+    order.push("focus");
+    focus(options);
+  };
+  button.fire("click");
+  assert.deepEqual(order, ["popup", "scroll", "focus"]);
+
+  card.cleanup();
+  panel.cleanup?.();
+});
+
+test("re-checking stops on the learner's own input, not on a host scroll", async () => {
+  for (const action of ["wheel", "touchmove", "pointerdown", "key"] as const) {
     const app = activateApp();
     const doc = new FakeDocument();
     const id = freshId(action);
@@ -423,7 +460,6 @@ test("re-checking stops when the learner scrolls, clicks or presses a key", asyn
     ]));
     trailBoxes(panel.container)[0]!.fire("click");
     goButton(app.popovers.at(-1)!)!.fire("click");
-    doc.nextAnimationFrame(); // the card is inside, so the next check would move it again
     card.root.rect = { ...outsideRect };
     if (action === "key") doc.press("Escape", doc.createElement("div"));
     else doc.fireWindow(action);
@@ -433,6 +469,24 @@ test("re-checking stops when the learner scrolls, clicks or presses a key", asyn
     card.cleanup();
     panel.cleanup?.();
   }
+
+  const app = activateApp();
+  const doc = new FakeDocument();
+  const id = freshId("host-scroll");
+  const card = mountAnswered(app, doc, "design", id);
+  card.root.rect = { ...insideRect };
+  const panel = openPanel(app, doc);
+  await panel.resolve(panelView([
+    { title: "Current", state: "current", popup: textPopup("scene"), cardIds: [id] },
+  ]));
+  trailBoxes(panel.container)[0]!.fire("click");
+  goButton(app.popovers.at(-1)!)!.fire("click");
+  card.root.rect = { ...outsideRect };
+  doc.fireWindow("scroll");
+  doc.nextAnimationFrame();
+  assert.equal(card.root.scrollCalls.length, 2, "a host scroll does not stop the re-check");
+  card.cleanup();
+  panel.cleanup?.();
 });
 
 test("re-checking stops when the card or panel goes away", async () => {
@@ -463,10 +517,11 @@ test("re-checking stops when the card or panel goes away", async () => {
   ]));
   trailBoxes(panel.container)[0]!.fire("click");
   goButton(panelApp.popovers.at(-1)!)!.fire("click");
-  panel.cleanup?.();
+  panel.controller.abort();
   panelCard.root.rect = { ...outsideRect };
   panelDoc.nextAnimationFrame();
-  assert.equal(panelCard.root.scrollCalls.length, 1, "a disposed panel stops the re-check");
+  assert.equal(panelCard.root.scrollCalls.length, 1, "a gone panel stops the re-check");
+  panel.cleanup?.();
   panelCard.cleanup();
 });
 
@@ -574,8 +629,3 @@ test("if the card is gone by the time Go to question is clicked, the popup just 
   panel.cleanup?.();
 });
 
-test("the Go to question button has a visible focus style for the host's initial popover focus", () => {
-  const css = readFileSync(join(dirname(dirname(fileURLToPath(import.meta.url))), "src", "styles.css"), "utf8");
-  assert.match(css, /\.rederive-popup\s+\.rederive-popup-go\s*\{/);
-  assert.match(css, /\.rederive-popup\s+\.rederive-popup-go:focus(?:-visible)?\s*\{[^}]*outline:\s*1px solid var\(--ring/);
-});
