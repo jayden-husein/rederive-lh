@@ -28,30 +28,35 @@ Claude Code skill by Eric Zou, into LearnHarness.
 
 ## How a session goes
 
-1. **Point it at a repo.** Talk about one in a teaching session, or click
-   **Rederive this repo** in the top bar and give a folder path or a git URL.
+1. **Point it at a repo.** Talk about one in a teaching session, or open the
+   **Rederive panel** and click **Rederive this repo** there, then give a folder path
+   or a git URL.
 
-   ![The "Rederive this repo" dialog](docs/screenshots/start-dialog.png)
+   ![The "Rederive this repo" dialog with an empty repo box](docs/screenshots/start-dialog.png)
 
 2. **A hidden map is built.** A background worker reads the README, the design
    docs, the entry points, the import graph and the turning-point commits. It
    picks 5 to 10 design problems, in the order the system would have been built.
    You never see the map; the tutor gets one problem at a time.
-3. **You design.** The tutor poses the bare problem, as if the code did not
-   exist. You answer on a card and say how sure you are.
+3. **You design.** Every Problem opens with a short concrete Scene: who is doing
+   what, what already exists and what goes wrong. Then comes one narrow question
+   about it. You answer on a card and say how sure you are.
 
-   ![A design card: the question, your answer and how sure you are](docs/screenshots/design-card.png)
+   ![A Scene above a design card with one narrow question, an answer, "I'm lost", confidence and a closed "Good to know" section](docs/screenshots/design-card.png)
 
-4. **Your answer is graded.** *Holds up*, *Partly* or *Breaks*, with the
-   constraint it fails. Then the tutor adds the next constraint.
+   ![The card with "Good to know" opened, showing background ideas in one line each](docs/screenshots/good-to-know.png)
+
+4. **Your answer is graded.** *Holds up*, *Partly* or *Breaks* against the
+   question you were asked, with the constraint it fails. Then the tutor adds the
+   next constraint in the same Scene.
 
    ![An answered card graded "Partly holds", with how sure the learner was](docs/screenshots/graded-card.png)
 
 5. **You reach the real design.** The tutor says so and names the general
    technique, such as "write-ahead log". A better idea than the original counts
    as a win.
-6. **Your progress is logged.** One entry per problem: where you got stuck, what
-   you found alone, any better idea.
+6. **Your progress is logged.** One entry per problem: where you got stuck or
+   needed help, what you found alone, any better idea.
 
 ## What you get
 
@@ -59,25 +64,34 @@ Claude Code skill by Eric Zou, into LearnHarness.
   LearnHarness's thinking box. Option picks are graded from the map without a
   model call; free text is graded by your cheap model slot. The answer key stays
   in the plugin's backend.
-- **Help that doesn't spoil it.** Stuck on a question? Choose **I'm lost**, or say
-  you don't know: the tutor gives an everyday comparison of the situation, a
-  sketch of the parts with the missing piece left out, and a smaller question. If
-  you're still lost, it lays out the options, then explains them through the Scene
-  without hinting which one fits, before offering a skip or an explanation. Stuck
-  because you don't know what a mutex or an index is? It teaches that concept,
-  checks it with a quiz, and returns to the same problem.
+- **Good to know.** A closed section on each card explains background ideas in one
+  line each, never the technique you're meant to work out.
+- **Help that doesn't spoil it.** Stuck on either card? Choose **I'm lost**, or
+  say you don't know: the tutor gives an everyday comparison, a sketch with the
+  missing piece left out, and a smaller question. Still lost? It lays out the
+  options, explains them through the Scene, then offers a skip or an explanation.
+  Missing a concept like a mutex or an index? It teaches it, checks with a quiz,
+  and returns to the same problem.
 - **Group projects.** Say which folders you wrote. Your parts come first ("how
   does your code handle this, and why?"); your partners' parts are derived cold.
-- **A panel beside the chat.** It shows the current problem, the constraints so far,
-  your attempts with their verdicts, and the problems you finished or skipped. It
-  never shows what's coming or how much is left. It opens by itself with the first
-  card in a chat; after that, use the **Rederive panel** button in the top bar.
+- **A panel beside the chat.** It shows the current problem and its Scene, the
+  constraints so far, your attempts with their verdicts, and a **Trail** (replacing
+  the Finished and Skipped lists): the root problem, then the problems met so far
+  with their state, ending with the current one. Click a box for its Scene, or once
+  a problem is finished or explained, its technique and how this repo really does
+  it; **Go to question** jumps back to where it was asked. It never shows what's
+  coming or how much is left. It opens by itself with the first card in a chat;
+  after that, use the **Rederive panel** button in the top bar. The panel also has
+  **Rederive this repo**: the main button with no repo open, beside **Open full
+  log** with one.
 - **A log you can keep.** In rederive's `log.md` format. **Open full log** in the
   panel shows your notes and where the log is saved.
 - **Your knowledge graph grows.** Derived decisions end up in the tutor's prose,
   which LearnHarness extracts like any other lesson.
 
-<img src="docs/screenshots/panel.png" width="360" alt="The Rederive panel: the current problem, two constraints, and an attempt graded &quot;Partly holds&quot;">
+<img src="docs/screenshots/panel.png" width="360" alt="The Rederive panel: the current Problem with its Scene and the Trail's root, finished and current Problems">
+
+<img src="docs/screenshots/trail-popup.png" width="600" alt="A centered dialog with a dimmed backdrop for a finished Problem, showing its technique, how this repo does it, its files and Go to question">
 
 ## Modes
 
@@ -134,6 +148,9 @@ LearnHarness updates Rederive through its community plugin catalog. Turn on
 versions by themselves, or click **Update now** there. Your maps, logs and
 settings in `rederive-lh/data` are kept.
 
+Older maps keep working, and the tutor still gives them Scenes and narrow
+questions. Only a rebuilt map has **Good to know**.
+
 If Rederive's settings page says **"Installed manually"** or **"Modified
 locally"**, reinstall it once from Browse to keep getting updates.
 
@@ -186,9 +203,9 @@ Needs Node 22.18 or later and npm as well.
 The prober picks the mode, opens the repo, starts the map and hands over to the
 tutor.
 
-**Or use the button.** Click **Rederive this repo** in the top bar of a teaching
-session (`Ctrl+Shift+R`, or `Cmd+Shift+R` on macOS), enter a path or URL, and
-start fresh.
+**Or use the button.** In a teaching session, open the **Rederive panel** and click
+**Rederive this repo**, or press `Ctrl+Shift+R` (`Cmd+Shift+R` on macOS). Enter a
+path or URL and start fresh.
 
 A repo can be:
 
@@ -245,8 +262,9 @@ runs the typechecker and the tests (also run by the pre-commit hook).
 | `render-diagrams -- latest` | Renders a chat's Mermaid diagrams to check them in a browser. |
 
 `src\backend.ts` registers the instructions, tools, map worker and grader.
-`src\main.ts` registers the settings, top-bar actions, tool renderers, design
-cards and the side panel. The scripts that read chats (`transcript`, `leak-check`,
+`src\main.ts` registers the settings, the **Rederive panel** top-bar button, the
+**Rederive this repo** dialog and its shortcut, tool renderers, design cards and the
+side panel. The scripts that read chats (`transcript`, `leak-check`,
 `render-diagrams`, `routing-report`) only read LearnHarness's learning data.
 
 Releases are made by following [docs/releasing.md](docs/releasing.md).
