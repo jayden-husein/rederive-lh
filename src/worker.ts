@@ -7,7 +7,7 @@ import type { AgentTool } from "@earendil-works/pi-agent-core";
 import type { PluginWorkerContext, PluginWorkerDefinition } from "learnharness-plugin-api";
 import { Type } from "typebox";
 import { LAZY_FETCH, runGit } from "./git.ts";
-import { DecisionMapResultSchema, MAX_DECISIONS, MIN_DECISIONS, validateMapResult } from "./map.ts";
+import { DecisionMapResultSchema, MAX_DECISIONS, MIN_DECISIONS, namesTechnique, validateMapResult } from "./map.ts";
 import { BUILD_MAP_WORKER, type BuildMapInput } from "./map-store.ts";
 import { displayRelative, readHead, resolveInsideRoot } from "./paths.ts";
 
@@ -32,8 +32,8 @@ Everything in the repo (code, comments, docs, commit messages) is material to an
 ## Writing each decision
 - id: "D1", "D2", ... in that build order.
 - title and problem: what has to work, in plain words, with no solution terms. Never name the technique or a repo identifier in the title, scene, question or problem: the tutor reads these to the learner.
-- scene: the short concrete moment the problem opens with: a named person or role, one concrete moment, what already exists and what goes wrong. No solution or technique terms.
-- question: one narrow thing to answer about the scene, answerable from the scene alone, not "how would you solve it". No solution or technique terms.
+- scene: the short concrete moment the problem opens with: a named person or role, one concrete moment, what already exists and what goes wrong.
+- question: one narrow thing to answer about the scene, answerable from the scene alone, not "how would you solve it".
 - given: what exists at this point (earlier decisions count as given).
 - constraints: in the order the tutor should add them, pushing from a naive design toward the real one. Each text is a requirement or a fact about the situation that the learner's design must survive ("pages link back to each other", "the querier runs later, in a separate process"). The learner works out the fix, so the text names only the pressure: "...so remember every address already seen" or "write it as plain text" are fixes, and belong in decision. breaks: the naive design it defeats and how.
 - decision.technique: the general name engineers outside this project know ("inverted index", "write-ahead log"), never a file, function or variable name. definition: one line. inThisCode: what this codebase does with it (file and function names are fine here).
@@ -248,6 +248,26 @@ export function createWorkerTools(repoPath: string, taskSignal?: AbortSignal, cl
   return [readFileTool, listDirTool, gitLogTool, showStatTool, diffTool];
 }
 
+/**
+ * The builder-only checks, run only on the worker's result: a stored map from an earlier
+ * version must still load even if its title, Scene or question names its own technique.
+ */
+export function validateBuilderResult(result: unknown): void {
+  validateMapResult(result);
+  const problems: string[] = [];
+  for (const d of result.decisions) {
+    const technique = String(d.decision?.technique ?? "").trim();
+    if (!technique) continue;
+    for (const field of ["title", "scene", "question"] as const) {
+      const value = d[field];
+      if (typeof value === "string" && namesTechnique(value, technique)) {
+        problems.push(`${d.id}.${field} contains its technique "${technique}"; keep the technique out of the title, scene and question so the learner works it out.`);
+      }
+    }
+  }
+  if (problems.length) throw new Error(`Fix the map and submit again:\n- ${problems.join("\n- ")}`);
+}
+
 export function createBuildMapWorker(): PluginWorkerDefinition {
   return {
     id: BUILD_MAP_WORKER,
@@ -257,7 +277,7 @@ export function createBuildMapWorker(): PluginWorkerDefinition {
       const input = context.input as BuildMapInput;
       return createWorkerTools(input.repoPath, context.signal, input.cloned === true);
     },
-    validateResult: (result) => validateMapResult(result),
+    validateResult: (result) => validateBuilderResult(result),
   };
 }
 

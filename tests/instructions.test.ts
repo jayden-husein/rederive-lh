@@ -114,7 +114,7 @@ test("rederive rules keep rederive's core rules", () => {
     /rederive_skip_problem/,
     /open it in the same turn/,
     /behind "Open full log" in the side panel that the "Rederive panel" button in the top bar opens/,
-    /one question/,
+    /one narrow question/,
     /their ids \(D1, D2, \.\.\.\) to yourself/,
     /components or folders/,
     /don.t ask whether the plan works/,
@@ -135,6 +135,7 @@ test("worker instructions explain what makes a good Scene and opening question",
   assert.match(WORKER_INSTRUCTIONS, /- scene: .*named person or role.*one concrete moment.*what already exists.*what goes wrong/i);
   assert.match(WORKER_INSTRUCTIONS, /- question: .*one narrow thing to answer about the scene.*answerable from the scene alone/i);
   assert.match(WORKER_INSTRUCTIONS, /Never name the technique or a repo identifier in the title, scene, question or problem/);
+  assert.equal((WORKER_INSTRUCTIONS.match(/No solution or technique terms/g) ?? []).length, 0, "the rule above already covers it");
 });
 
 test("the prober asks which parts once, only for a partly-written repo, and names folders only there", () => {
@@ -186,19 +187,23 @@ test("design answers on a problem go on the graded card; every other question st
 test("the tutor opens with the Scene and asks one narrow question; constraints happen in the same Scene", () => {
   for (const text of [modeRules("rederive"), modeRules("onboarding")]) {
     assert.match(text, /Open it with its Scene/);
-    assert.match(text, /ask its opening question, one narrow question answerable from the Scene/);
+    assert.match(text, /ask its opening question on the rederive_ask_design card/);
     assert.match(text, /older map that has no Scene or opening question, write both yourself from the Problem and Given/);
     assert.match(text, /Introduce each constraint as something that happens in the same Scene/);
-    assert.match(text, /ask one narrow question about it/);
-    assert.match(text, /Put the narrow question asked in the card's question field/);
-    assert.match(text, /graded against the question asked on the card, the Problem and the constraints given so far/);
+    assert.match(text, /ask a question about it on the design card/);
+    assert.match(text, /Now the page is deleted\. What happens when someone opens the old link\?/);
+    assert.match(text, /Put the question asked in the card's question field/);
+    assert.match(text, /graded against the question asked on the card and the constraints given so far/);
+    assert.match(text, /Every message: keep the same Scene and ask one narrow question/);
+    assert.equal((text.match(/one narrow question/g) ?? []).length, 1, "the one-narrow-question rule is stated once");
+    assert.doesNotMatch(text, /how would you solve it|How would you change it\?/);
   }
 });
 
 test("the teacher acts on the grade without repeating it or revealing the decision", () => {
   const text = modeRules("rederive");
   assert.match(text, /"Holds up so far".*next constraint/);
-  assert.match(text, /Breaks or partly.*how they'd change it/);
+  assert.match(text, /Breaks or partly.*ask what they would do next/);
   assert.match(text, /don't repeat the verdict/);
   assert.match(text, /"Not graded".*judge it yourself/);
 });

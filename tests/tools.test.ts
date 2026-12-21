@@ -362,6 +362,8 @@ test("a group project: own problems first, tagged, and the log says whose part",
   const first = await t.nextProblem.execute("7", {});
   assert.equal(first.details.id, "D3");
   assert.match(textOf(first), /Whose part: theirs\. You may tell them it's in the part they wrote\. It may run before the problems it builds on: give the Scene, then ask how their code handles the problem, why they built it that way and what they tried first.*stays on ask_user_question, not the design card.*what already exists \(Given\)/);
+  assert.match(textOf(first), /Scene: Scene 3:/);
+  assert.doesNotMatch(textOf(first), /Opening question|No opening question/, "an own part asks something else");
 
   // Own problems D3, D4, then shared D5, then the partner's D1, D2: nothing is pulled forward.
   const logged = await t.logProblem.execute("8", { id: "D3", struggled: "s", foundAlone: "f", didWell: "w", didOk: "o" });
@@ -371,11 +373,14 @@ test("a group project: own problems first, tagged, and the log says whose part",
   const shared = await t.nextProblem.execute("10", {});
   assert.equal(shared.details.id, "D5");
   assert.match(textOf(shared), /Whose part: shared\. You may tell them it spans their part and their partner's\./);
+  assert.match(textOf(shared), /Scene: Scene 5:/);
+  assert.doesNotMatch(textOf(shared), /Opening question|No opening question/, "a shared part asks something else");
   await t.logProblem.execute("11", { id: "D5", struggled: "s", foundAlone: "f", didWell: "w", didOk: "o" });
   const partner = await t.nextProblem.execute("12", {});
   assert.equal(partner.details.id, "D1");
   assert.match(textOf(partner), /Whose part: partner's\. Once they reach the design, give one line for an interview in this form: "My partner built/);
   assert.doesNotMatch(textOf(partner), /open with what already exists/);
+  assert.match(textOf(partner), /Opening question: Question 1:/);
 });
 
 test("[\".\"] clears the parts, and absolute or UNC parts are refused", async () => {
@@ -406,6 +411,11 @@ test("an older map without Scene fields tells the tutor to write both itself", (
   assert.match(text, /No Scene in this older map: write one from the Problem and Given\./);
   assert.match(text, /No opening question in this older map: write one narrow question yourself\./);
   assert.doesNotMatch(text, /undefined/);
+  for (const tag of ["theirs", "shared"] as const) {
+    const own = formatProblemForAgent(map, { decision: map.decisions[0]!, tag, state: "todo" });
+    assert.match(own, /No Scene in this older map: write one from the Problem and Given\./, tag);
+    assert.doesNotMatch(own, /Opening question|No opening question/, tag);
+  }
 });
 
 test("tools refuse to run after the plugin is deactivated", async () => {

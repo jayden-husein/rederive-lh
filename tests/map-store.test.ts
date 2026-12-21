@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { existsSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { after, test } from "node:test";
 import type { PluginTaskSnapshot } from "learnharness-plugin-api";
@@ -88,6 +88,19 @@ test("the stored map survives the task records going away", async () => {
   const { data } = storeWith(tasks, "persist");
   await new MapStore(data, () => tasks).current("r1");
   assert.equal((await new MapStore(data, () => []).current("r1"))?.taskId, "t1");
+});
+
+test("a stored map whose title names its technique still loads with its progress", async () => {
+  const result = sampleMapResult(3);
+  result.decisions[0]!.title = "Use Technique 1 here";
+  const stored = { version: 1, repoName: "tiny", builtFrom: null, builtAt: "2026-11-14T10:00:00.000Z", taskId: "t", ...result };
+  const { data, store, mapFile, logFile } = storeWith([], "stored-technique");
+  mkdirSync(repoDataDir(data, "r1"), { recursive: true });
+  writeFileSync(mapFile(), JSON.stringify(stored));
+  writeFileSync(logFile(), "## D1. Use Technique 1 here\nskipped\n");
+  const course = ready(await store.course("r1"));
+  assert.equal(course.problems[0]!.state, "skipped");
+  assert.equal(course.next?.decision.id, "D2");
 });
 
 test("a newer build replaces the map and sets the old log aside", async () => {

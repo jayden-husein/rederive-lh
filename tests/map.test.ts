@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import { Value } from "typebox/value";
-import { DecisionMapResultSchema, renderMapMarkdown, validateMapResult, type StoredMap } from "../src/map.ts";
+import { DecisionMapResultSchema, namesTechnique, renderMapMarkdown, validateMapResult, type StoredMap } from "../src/map.ts";
 import { sampleMapResult } from "./helpers.ts";
 
 test("a well-formed result passes the schema and the semantic checks", () => {
@@ -65,23 +65,24 @@ test("the worker must give a Scene and opening question, but maps built before t
   assert.doesNotMatch(md, /- Scene:|- Question:|undefined/);
 });
 
-test("a problem's title, Scene or opening question must not contain its own technique", () => {
-  const inTitle = sampleMapResult(5);
-  inTitle.decisions[0]!.title = "Use Technique 1 here";
-  assert.throws(() => validateMapResult(inTitle), /D1\.title contains its technique "technique 1"/);
+test("validateMapResult never rejects a stored-style map for naming a technique", () => {
+  const old = sampleMapResult(5);
+  old.decisions[0]!.title = "Use Technique 1 here";
+  old.decisions[1]!.scene = "A reader hits a technique 2 on the page.";
+  old.decisions[2]!.question = "Would TECHNIQUE 3 help here?";
+  assert.doesNotThrow(() => validateMapResult(old));
+});
 
-  const inScene = sampleMapResult(5);
-  inScene.decisions[1]!.scene = "A reader hits a technique 2 on the page.";
-  assert.throws(() => validateMapResult(inScene), /D2\.scene contains its technique "technique 2"/);
-
-  const inQuestion = sampleMapResult(5);
-  inQuestion.decisions[2]!.question = "Would TECHNIQUE 3 help here?";
-  assert.throws(() => validateMapResult(inQuestion), /D3\.question contains its technique "technique 3"/);
-
-  // Only its own technique is banned: another problem's technique is not its answer.
-  const otherTechnique = sampleMapResult(5);
-  otherTechnique.decisions[0]!.question = "Would technique 2 help here?";
-  assert.doesNotThrow(() => validateMapResult(otherTechnique));
+test("technique names match whole words, ignoring case, punctuation and hyphens, with a simple plural s", () => {
+  assert.equal(namesTechnique("A catalog of pages", "log"), false);
+  assert.equal(namesTechnique("Check the login page", "log"), false);
+  assert.equal(namesTechnique("Write the log", "log"), true);
+  assert.equal(namesTechnique("Keep simple logs", "log"), true);
+  assert.equal(namesTechnique("Write-ahead log records changes", "write ahead logs"), true);
+  assert.equal(namesTechnique("A write-ahead logs table", "write ahead log"), true);
+  assert.equal(namesTechnique("WRITE_AHEAD_LOGS!", "write ahead log"), true);
+  assert.equal(namesTechnique("Write instructions ahead of time", "write ahead"), false);
+  assert.equal(namesTechnique("An inverted index", "inverted index"), true);
 });
 
 test("files must be repo-relative", () => {

@@ -16,9 +16,9 @@ export const DecisionSchema = Type.Object(
     title: Text("The problem as a short heading, without naming the solution or its technique.", 120),
     problem: Text("What has to work, in plain words, with no solution terms."),
     scene: Text(
-      "The short concrete moment the problem opens with: a named person or role, one concrete moment, what already exists and what goes wrong. No solution or technique terms.",
+      "The short concrete moment the problem opens with: a named person or role, one concrete moment, what already exists and what goes wrong.",
     ),
-    question: Text("One narrow question about the Scene, answerable from it, with no solution or technique terms."),
+    question: Text("One narrow question about the Scene, answerable from it."),
     given: Text("What already exists at this point in the build order."),
     constraints: Type.Array(
       Type.Object(
@@ -123,6 +123,24 @@ export interface StoredMap extends DecisionMapResult {
   taskId: string;
 }
 
+const techniqueWords = (text: string) => text.toLowerCase().replace(/[^a-z0-9]+/g, " ").trim().split(" ").filter(Boolean);
+
+/**
+ * True when `text` names `technique`: whole words, ignoring case, with punctuation and
+ * hyphens treated as spaces and a simple plural "s" on either side allowed. Built for the
+ * builder's title, Scene and question, and reused for background ideas.
+ */
+export function namesTechnique(text: string, technique: string): boolean {
+  const wanted = techniqueWords(technique);
+  if (wanted.length === 0) return false;
+  const words = techniqueWords(text);
+  const same = (a: string, b: string) => a === b || a === `${b}s` || b === `${a}s`;
+  for (let i = 0; i + wanted.length <= words.length; i++) {
+    if (wanted.every((word, j) => same(word, words[i + j]!))) return true;
+  }
+  return false;
+}
+
 /**
  * Checks the schema can't express. Throws one message listing every problem, which the
  * host feeds back to the worker as correction feedback. Side-effect free.
@@ -142,17 +160,6 @@ export function validateMapResult(result: unknown): asserts result is DecisionMa
     if (key && earlier) problems.push(`${d.id} and ${earlier} have the same technique "${d.decision.technique}"; each decision must be a different mechanism.`);
     else if (key) techniques.set(key, d.id);
   }
-  decisions.forEach((d) => {
-    const technique = String(d?.decision?.technique ?? "").trim();
-    if (!technique) return;
-    const needle = technique.toLowerCase();
-    for (const field of ["title", "scene", "question"] as const) {
-      const value = d?.[field];
-      if (typeof value === "string" && value.toLowerCase().includes(needle)) {
-        problems.push(`${d.id}.${field} contains its technique "${technique}"; keep the technique out of the title, scene and question so the learner works it out.`);
-      }
-    }
-  });
   decisions.forEach((d) => {
     for (const file of Array.isArray(d?.files) ? d.files : []) {
       if (!isRepoRelative(String(file))) problems.push(`${d.id}.files has "${file}"; use paths relative to the repo root, without "..".`);

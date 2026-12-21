@@ -521,6 +521,7 @@ const PART_LINES: Record<PartTag, string> = {
 export function formatProblemForAgent(map: StoredMap, problem: CourseProblem): string {
   const d = problem.decision;
   const first = map.decisions[0]?.id === d.id;
+  const ownPart = problem.tag === "theirs" || problem.tag === "shared";
   return [
     `Problem ${d.id}, for you only.`,
     problem.state === "skipped" ? "Skipped earlier: say you're coming back to it, then open it fresh." : "",
@@ -529,7 +530,7 @@ export function formatProblemForAgent(map: StoredMap, problem: CourseProblem): s
     first ? `Root problem: ${map.rootProblem}` : "",
     `Problem: ${d.problem}`,
     d.scene ? `Scene: ${d.scene}` : "No Scene in this older map: write one from the Problem and Given.",
-    d.question ? `Opening question: ${d.question}` : "No opening question in this older map: write one narrow question yourself.",
+    ownPart ? "" : d.question ? `Opening question: ${d.question}` : "No opening question in this older map: write one narrow question yourself.",
     `Given: ${d.given}`,
     "Constraints, one at a time:",
     ...d.constraints.map((c, i) => `${i + 1}. ${c.text} -> breaks: ${c.breaks}`),
