@@ -360,6 +360,42 @@ test("on a version 3 card Tab goes from the answer to I'm lost and the picker, a
   assert.deepEqual(pickCard.states.at(-1), { status: "ready", value: { choice: "B", confidence: 30 } });
 });
 
+test("Enter on a focused, unselected I'm lost selects it and is handled; once selected Enter passes", () => {
+  const design = mountEditor(3);
+  design.type("half typed");
+  design.lost!.focus();
+  assert.equal(design.handle.handleKeyDown!("Enter"), "handled", "Enter selected I'm lost instead of submitting the half-typed draft");
+  assert.equal(design.lost!.checked, true);
+  assert.deepEqual(design.states.at(-1), { status: "ready", value: { help: true } });
+  assert.equal(design.handle.handleKeyDown!("Enter"), "pass", "once selected, the host may submit the Help request");
+  assert.equal(design.lost!.checked, true);
+  assert.deepEqual(design.states.at(-1), { status: "ready", value: { help: true } });
+  design.box.focus();
+  assert.equal(design.handle.handleKeyDown!("Enter"), "pass", "Enter outside I'm lost stays with the host");
+
+  // Space is the native checkbox toggle and reaches the same publish path through change.
+  design.lost!.focus();
+  design.lost!.checked = false;
+  design.lost!.fire("change");
+  assert.deepEqual(design.states.at(-1), { status: "ready", value: { design: "half typed", confidence: 50 } });
+  design.lost!.checked = true;
+  design.lost!.fire("change");
+  assert.deepEqual(design.states.at(-1), { status: "ready", value: { help: true } });
+
+  const pickCard = mountEditor(3, OPTIONS);
+  pickCard.pick(1);
+  pickCard.lost!.focus();
+  assert.equal(pickCard.handle.handleKeyDown!("Enter"), "handled");
+  assert.equal(pickCard.lost!.checked, true);
+  assert.deepEqual(pickCard.radios.map((r) => r.checked), [false, false]);
+  assert.deepEqual(pickCard.states.at(-1), { status: "ready", value: { help: true } });
+  assert.equal(pickCard.handle.handleKeyDown!("Enter"), "pass");
+  pickCard.pick(0);
+  pickCard.radios[0]!.focus();
+  assert.equal(pickCard.handle.handleKeyDown!("Enter"), "pass", "Enter on an option stays with the host");
+  assert.equal(pickCard.lost!.checked, false);
+});
+
 test("an answered Help request reads Asked for help in a neutral colour with no grade or answer text", () => {
   for (const typeId of [DESIGN_QUESTION.typeId, PICK_QUESTION.typeId]) {
     const { renderers, markdown, badges } = cards();

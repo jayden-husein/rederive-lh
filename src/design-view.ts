@@ -48,6 +48,7 @@ type Draft = Partial<{ choice: string; design: string; confidence: Confidence; h
 
 interface LostChoice {
   input: HTMLInputElement;
+  select(): void;
   apply(checked: boolean, active: boolean): void;
 }
 
@@ -66,6 +67,11 @@ function mountLostChoice(root: HTMLElement, onChange: (checked: boolean) => void
   input.addEventListener("change", () => onChange(input.checked));
   return {
     input,
+    select: () => {
+      if (input.checked) return;
+      input.checked = true;
+      onChange(true);
+    },
     apply: (checked, active) => {
       input.checked = checked;
       input.disabled = !active;
@@ -118,6 +124,17 @@ function tabToPicker(picker: ConfidencePicker, root: HTMLElement, lost: LostChoi
     return "handled";
   }
   return picker.focus() ? "handled" : "pass";
+}
+
+/**
+ * The host sees Enter before the element and would submit; claim it only to select a
+ * focused, unselected "I'm lost", so a half-typed answer is never submitted. Once it is
+ * selected, pass so the host submits the Help request.
+ */
+function enterOnLost(root: HTMLElement, lost: LostChoice | null): "handled" | "pass" {
+  if (!lost || lost.input.disabled || root.ownerDocument.activeElement !== lost.input || lost.input.checked) return "pass";
+  lost.select();
+  return "handled";
 }
 
 /** LearnHarness's own confidence picker, controlled by the card's draft; it rests at 50%. */
@@ -295,7 +312,11 @@ function mountChoiceEditor(ui: Ui, container: HTMLElement, payload: DesignPayloa
       if (lost?.input.checked) lost.input.focus();
       else (inputs.find((i) => i.checked) ?? inputs[0])?.focus();
     },
-    handleKeyDown: (key) => (key === "Tab" ? tabToPicker(picker, root, lost) : "pass"),
+    handleKeyDown: (key) => {
+      if (key === "Tab") return tabToPicker(picker, root, lost);
+      if (key === "Enter") return enterOnLost(root, lost);
+      return "pass";
+    },
     dispose: () => {
       disposed = true;
       stopArrows();
@@ -350,7 +371,11 @@ function mountDesignEditor(ui: Ui, container: HTMLElement, props: PluginQuestion
   return {
     update: ({ answer, active: nextActive }) => apply(answer, nextActive),
     focus: () => box.focus(),
-    handleKeyDown: (key) => (key === "Tab" ? tabToPicker(picker, root, lost) : "pass"),
+    handleKeyDown: (key) => {
+      if (key === "Tab") return tabToPicker(picker, root, lost);
+      if (key === "Enter") return enterOnLost(root, lost);
+      return "pass";
+    },
     appendTranscript: (text) => {
       if (disposed || !active) return;
       if (lost?.input.checked) lost.input.checked = false;
