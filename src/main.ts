@@ -208,7 +208,7 @@ function openUpdateNoticeDialog(ctx: PluginFrontendContext): void {
   );
 }
 
-/** Dialog: confirm the repo, then switch this chat to rederive mode. The repo box always starts empty. */
+/** Dialog: confirm the repo, then switch this chat to rederive mode. */
 function openStartDialog(ctx: PluginFrontendContext, chatId: string): void {
   const dialog = ctx.ui.openDialog(
     {

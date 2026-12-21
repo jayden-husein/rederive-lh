@@ -90,11 +90,6 @@ function renderView(content: HTMLElement, view: PanelView, state: RenderState): 
   const focusedId = [...state.buttons].find(([, button]) => button === doc.activeElement)?.[0] ?? null;
   state.buttons.clear();
 
-  if (view.repoName === null) {
-    content.replaceChildren(muted(doc, NO_REPO_MESSAGE));
-    return;
-  }
-
   const current = section(doc, "Current problem");
   if (view.problem) {
     const title = doc.createElement("h3");

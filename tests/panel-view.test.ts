@@ -39,13 +39,11 @@ function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {})
   const logCalls: PendingPanelCall[] = [];
   const startCalls: PendingPanelCall[] = [];
   const settingsRows: { rows: PluginSettingsRow[] }[] = [];
-  const calls: string[] = [];
   const buttons: { element: FakeElement; label: string; variant?: string; size?: string; disposed: number }[] = [];
   const dialogs: { props: any; disposed: number }[] = [];
   const ctx = {
     signal: new AbortController().signal,
     call: (operation: string, input?: unknown) => {
-      calls.push(operation);
       if (operation === OPERATIONS.getUpdateNotice) return Promise.resolve(false);
       if (operation === OPERATIONS.getSettings) return Promise.resolve({ ...SETTINGS, ...options.settings });
       if (operation === OPERATIONS.getPanel) {
@@ -180,7 +178,6 @@ function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {})
     logCalls,
     startCalls,
     settingsRows,
-    calls,
     buttons,
     dialogs,
     mount,
@@ -647,7 +644,7 @@ test("a visible Open full log is hidden when a refetch has no repo open", async 
   const { container } = app.mount("c1");
   app.panelCalls[0]!.resolve({
     repoName: "tiny",
-    problem: null,
+    problem: { title: "Old title", text: "Old problem text" },
     constraints: [],
     attempts: [],
     finished: [],
@@ -655,12 +652,15 @@ test("a visible Open full log is hidden when a refetch has no repo open", async 
   });
   await settle();
   assert.equal(footerOf(container).style.display, "");
+  assert.match(collectText(container), /Old title/);
   app.fireAppEvent({ type: "record-changed", chatId: "c1" });
   app.panelCalls[1]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], finished: [], skipped: [] });
   await settle();
   assert.equal(footerOf(container).style.display, "none");
   assert.equal(noRepoOf(container).style.display, "");
-  assert.match(collectText(container), /No repo is open/);
+  const text = collectText(container);
+  assert.match(text, /No repo is open/);
+  assert.doesNotMatch(text, /Old title|Old problem text/);
 });
 
 test("Open full log keeps focus and is not remounted when the panel redraws; cleanup disposes it", async () => {
