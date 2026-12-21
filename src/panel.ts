@@ -10,8 +10,9 @@ import {
   readGrade,
   type Confidence,
 } from "./design-card.ts";
+import type { Decision } from "./map.ts";
 import type { ReadyCourse } from "./map-store.ts";
-import { emptyPanel, TOOL_NAMES, type PanelAttempt, type PanelView, type TrailEntry } from "./names.ts";
+import { emptyPanel, TOOL_NAMES, type PanelAttempt, type PanelView, type TrailEntry, type TrailPopup } from "./names.ts";
 
 const PLUGIN_ID = "rederive-lh";
 const ROOT_TITLE_FALLBACK = "The root problem";
@@ -161,25 +162,45 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
     }
   }
 
+  const unfinishedPopup = (decision: Decision): TrailPopup => ({
+    kind: "text",
+    text: decision.scene || decision.problem,
+  });
+  const detailsPopup = (decision: Decision): TrailPopup => ({
+    kind: "details",
+    problem: decision.problem,
+    technique: decision.decision.technique,
+    definition: decision.decision.definition,
+    inThisCode: decision.decision.inThisCode,
+    files: decision.files ?? [],
+  });
   const trailProblems: TrailEntry[] = [];
   for (const id of progress.order) {
-    const logged = decisions.get(id);
-    if (!logged) continue;
+    const decision = decisions.get(id);
+    if (!decision) continue;
     if (!progress.done.has(id)) {
-      if (id !== currentId) trailProblems.push({ title: logged.title, state: "skipped" });
+      if (id !== currentId) {
+        trailProblems.push({ title: decision.title, state: "skipped", popup: unfinishedPopup(decision) });
+      }
     } else {
       trailProblems.push({
-        title: logged.title,
+        title: decision.title,
         state: id === currentId ? "current" : progress.explained.has(id) ? "explained" : "finished",
+        // A finished Problem that is run again stays highlighted as current but keeps its details.
+        popup: detailsPopup(decision),
       });
     }
   }
   if (currentId !== null && !progress.done.has(currentId)) {
-    trailProblems.push({ title: decisions.get(currentId)!.title, state: "current" });
+    const decision = decisions.get(currentId)!;
+    trailProblems.push({ title: decision.title, state: "current", popup: unfinishedPopup(decision) });
   }
   const trail: TrailEntry[] = trailProblems.length === 0
     ? []
-    : [{ title: map.rootTitle ?? ROOT_TITLE_FALLBACK, state: "root" }, ...trailProblems];
+    : [
+        { title: map.rootTitle ?? ROOT_TITLE_FALLBACK, state: "root", popup: { kind: "text", text: map.rootProblem } },
+        ...trailProblems,
+      ];
 
   if (currentId === null) return { ...emptyPanel(repoName), trail };
   const decision = decisions.get(currentId)!;

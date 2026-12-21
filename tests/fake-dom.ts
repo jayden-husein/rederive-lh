@@ -25,15 +25,21 @@ export class FakeElement {
     this.ownerDocument = ownerDocument;
     this.tagName = tagName;
   }
+  private detach(): void {
+    if (!this.parent) return;
+    const at = this.parent.children.indexOf(this);
+    if (at !== -1) this.parent.children.splice(at, 1);
+    this.parent = null;
+  }
   append(...nodes: FakeElement[]): void {
     for (const node of nodes) {
+      node.detach();
       node.parent = this;
       this.children.push(node);
     }
   }
   remove(): void {
-    if (this.parent) this.parent.children = this.parent.children.filter((c) => c !== this);
-    this.parent = null;
+    this.detach();
   }
   replaceChildren(...nodes: FakeElement[]): void {
     for (const child of this.children) child.parent = null;
@@ -46,6 +52,7 @@ export class FakeElement {
       this.append(node);
       return;
     }
+    node.detach();
     const at = this.children.indexOf(reference);
     if (at === -1) throw new Error("insertBefore: reference is not a child");
     node.parent = this;
