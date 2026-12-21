@@ -1,6 +1,6 @@
 // Checks one chat for design answers shown before the learner reached them (read-only).
 // Usage: npm run leak-check -- [chatId|latest] [--map <map.json>] [--chats <folder>]
-// The map defaults to the one for the chat's repo in this plugin's data/. A rebuilt map
+// The map defaults to the one for the chat's repo in the installed plugin's data. A rebuilt map
 // may differ from the one the chat used; pass --map to check against another.
 // LEAK: two or more distinctive technique words of one decision in one piece of output,
 // or one next to "you rederived it" (exit code 1).
@@ -12,25 +12,27 @@ import { parseArgs } from "node:util";
 import type { StoredMap } from "../src/map.ts";
 import { repoDataDir } from "../src/map-store.ts";
 import { findLeaks } from "./leaks.ts";
-import { DEFAULT_CHATS_DIR, PROJECT_ROOT, readChat } from "./transcripts.ts";
+import { DEFAULT_CHATS_DIR, pluginDataDir, readChat } from "./transcripts.ts";
 
 const { values, positionals } = parseArgs({
   allowPositionals: true,
   options: { map: { type: "string" }, chats: { type: "string" } },
 });
-const chat = await readChat(values.chats ?? DEFAULT_CHATS_DIR, positionals[0] ?? "latest");
+const chatsDir = values.chats ?? DEFAULT_CHATS_DIR;
+const chat = await readChat(chatsDir, positionals[0] ?? "latest");
 
 let mapFile = values.map;
 if (!mapFile) {
-  const sessions = JSON.parse(await readFile(join(PROJECT_ROOT, "data", "sessions.json"), "utf8")) as {
+  const dataDir = pluginDataDir(chatsDir);
+  const sessions = JSON.parse(await readFile(join(dataDir, "sessions.json"), "utf8")) as {
     chats?: Record<string, { repoId?: string }>;
   };
   const repoId = sessions.chats?.[chat.id ?? ""]?.repoId;
   if (!repoId) {
-    console.error(`Chat ${chat.id} has no repo in data/sessions.json; pass --map <map.json>.`);
+    console.error(`Chat ${chat.id} has no repo in ${join(dataDir, "sessions.json")}; pass --map <map.json>.`);
     process.exit(2);
   }
-  mapFile = join(repoDataDir(join(PROJECT_ROOT, "data"), repoId), "map.json");
+  mapFile = join(repoDataDir(dataDir, repoId), "map.json");
 }
 const map = JSON.parse(await readFile(mapFile, "utf8")) as StoredMap;
 
