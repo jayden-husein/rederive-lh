@@ -107,7 +107,8 @@
   border-top: 1px solid var(--border, #8886);
 }
 .rederive-panel .rederive-panel-section { display: flex; flex-direction: column; gap: 0.375rem; min-width: 0; }
-.rederive-panel .rederive-panel-heading {
+.rederive-panel .rederive-panel-heading,
+.rederive-popup .rederive-popup-label {
   margin: 0;
   color: var(--muted-foreground, #888);
   font-family: var(--font-ui, inherit);
@@ -117,16 +118,17 @@
   text-transform: uppercase;
 }
 .rederive-panel .rederive-panel-title { margin: 0; font-size: 1rem; font-weight: 600; }
-.rederive-panel p { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.rederive-panel p,
+.rederive-popup p { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rederive-panel .rederive-panel-muted { color: var(--muted-foreground, #888); }
-.rederive-panel .rederive-panel-list { list-style: disc; display: flex; flex-direction: column; gap: 0.375rem; margin: 0; padding-left: 1.25rem; min-width: 0; }
+.rederive-panel .rederive-panel-list,
+.rederive-popup ul { list-style: disc; display: flex; flex-direction: column; gap: 0.375rem; margin: 0; padding-left: 1.25rem; min-width: 0; }
 .rederive-panel .rederive-panel-list li { min-width: 0; overflow-wrap: anywhere; }
 .rederive-panel .rederive-panel-attempts { display: flex; flex-direction: column; gap: 0.5rem; min-width: 0; }
-.rederive-panel .rederive-panel-attempt {
+.rederive-panel .rederive-panel-attempt,
+.rederive-panel .rederive-panel-trail-entry {
   display: flex;
   flex-direction: column;
-  align-items: flex-start;
-  gap: 0.25rem;
   width: 100%;
   box-sizing: border-box;
   margin: 0;
@@ -134,14 +136,20 @@
   border: 1px solid var(--border, #8886);
   border-radius: 0.5rem;
   background: transparent;
-  color: inherit;
   font: inherit;
   text-align: left;
   cursor: pointer;
+}
+.rederive-panel .rederive-panel-attempt {
+  align-items: flex-start;
+  gap: 0.25rem;
+  color: inherit;
   scroll-margin-bottom: 5rem;
 }
-.rederive-panel .rederive-panel-attempt:hover { background: var(--muted, #8881); }
-.rederive-panel .rederive-panel-attempt:focus-visible { outline: 1px solid var(--ring, var(--muted-foreground, #888)); outline-offset: 0; }
+.rederive-panel .rederive-panel-attempt:hover,
+.rederive-panel .rederive-panel-trail-entry:hover { background: var(--muted, #8881); }
+.rederive-panel .rederive-panel-attempt:focus-visible,
+.rederive-panel .rederive-panel-trail-entry:focus-visible { outline: 1px solid var(--ring, var(--muted-foreground, #888)); outline-offset: 0; }
 .rederive-panel .rederive-panel-badge { color: var(--muted-foreground, #888); font-family: var(--font-ui, inherit); font-size: 0.8125rem; font-weight: 600; }
 .rederive-panel .rederive-panel-answer {
   display: block;
@@ -161,24 +169,10 @@
 .rederive-panel .rederive-panel-trail { display: flex; flex-direction: column; gap: 0.375rem; min-width: 0; list-style: none; margin: 0; padding: 0; }
 .rederive-panel .rederive-panel-trail-item { display: flex; flex-direction: column; gap: 0.25rem; min-width: 0; }
 .rederive-panel .rederive-panel-trail-entry {
-  display: flex;
-  flex-direction: column;
   gap: 0.125rem;
   min-width: 0;
-  width: 100%;
-  box-sizing: border-box;
-  margin: 0;
-  padding: 0.5rem 0.75rem;
-  border: 1px solid var(--border, #8886);
-  border-radius: 0.5rem;
-  background: transparent;
   color: var(--foreground, inherit);
-  font: inherit;
-  text-align: left;
-  cursor: pointer;
 }
-.rederive-panel .rederive-panel-trail-entry:hover { background: var(--muted, #8881); }
-.rederive-panel .rederive-panel-trail-entry:focus-visible { outline: 1px solid var(--ring, var(--muted-foreground, #888)); outline-offset: 0; }
 .rederive-panel .rederive-panel-trail-entry[data-state="current"] {
   border-color: var(--primary, var(--foreground, currentColor));
   background: var(--muted, #8881);
@@ -205,17 +199,5 @@
   line-height: var(--lh-prose-leading, inherit);
   overflow-wrap: anywhere;
 }
-.rederive-popup p { margin: 0; min-width: 0; white-space: pre-wrap; overflow-wrap: anywhere; }
 .rederive-popup .rederive-popup-field { display: flex; flex-direction: column; gap: 0.125rem; min-width: 0; }
-.rederive-popup .rederive-popup-label {
-  color: var(--muted-foreground, #888);
-  font-family: var(--font-ui, inherit);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-  text-transform: uppercase;
-}
 .rederive-popup .rederive-popup-technique { font-weight: 600; }
-.rederive-popup ul { list-style: disc; display: flex; flex-direction: column; gap: 0.25rem; margin: 0; padding-left: 1.25rem; min-width: 0; }
-.rederive-popup .rederive-popup-files,
-.rederive-popup .rederive-popup-files li { min-width: 0; overflow-wrap: anywhere; }

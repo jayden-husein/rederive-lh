@@ -116,13 +116,17 @@ function popupLabel(doc: Document, text: string): HTMLElement {
   return label;
 }
 
-function popupField(doc: Document, label: string, value: string): HTMLElement {
+function popupField(doc: Document, label: string, content: HTMLElement): HTMLElement {
   const field = doc.createElement("div");
   field.className = "rederive-popup-field";
-  const text = doc.createElement("p");
-  text.textContent = value;
-  field.append(popupLabel(doc, label), text);
+  field.append(popupLabel(doc, label), content);
   return field;
+}
+
+function popupText(doc: Document, value: string): HTMLElement {
+  const p = doc.createElement("p");
+  p.textContent = value;
+  return p;
 }
 
 // The host renders popover content in a portal outside the panel, so its styles are not nested here.
@@ -130,13 +134,9 @@ function popupContent(doc: Document, popup: TrailPopup): HTMLElement {
   const root = doc.createElement("div");
   root.className = "rederive-popup";
   if (popup.kind === "text") {
-    const text = doc.createElement("p");
-    text.textContent = popup.text;
-    root.append(text);
+    root.append(popupText(doc, popup.text));
     return root;
   }
-  const technique = doc.createElement("div");
-  technique.className = "rederive-popup-field";
   const techniqueText = doc.createElement("p");
   const name = doc.createElement("span");
   name.className = "rederive-popup-technique";
@@ -144,15 +144,12 @@ function popupContent(doc: Document, popup: TrailPopup): HTMLElement {
   const definition = doc.createElement("span");
   definition.textContent = `: ${popup.definition}`;
   techniqueText.append(name, definition);
-  technique.append(popupLabel(doc, "Technique"), techniqueText);
   root.append(
-    popupField(doc, "Problem", popup.problem),
-    technique,
-    popupField(doc, "How this repo does it", popup.inThisCode),
+    popupField(doc, "Problem", popupText(doc, popup.problem)),
+    popupField(doc, "Technique", techniqueText),
+    popupField(doc, "How this repo does it", popupText(doc, popup.inThisCode)),
   );
   if (popup.files.length > 0) {
-    const field = doc.createElement("div");
-    field.className = "rederive-popup-field";
     const list = doc.createElement("ul");
     list.className = "rederive-popup-files";
     for (const file of popup.files) {
@@ -160,20 +157,13 @@ function popupContent(doc: Document, popup: TrailPopup): HTMLElement {
       li.textContent = file;
       list.append(li);
     }
-    field.append(popupLabel(doc, "Files"), list);
-    root.append(field);
+    root.append(popupField(doc, "Files", list));
   }
   return root;
 }
 
 function trailKey(entry: TrailEntry): string {
-  const popup = entry.popup;
-  return JSON.stringify([
-    entry.title,
-    entry.state,
-    popup.kind,
-    popup.kind === "text" ? popup.text : [popup.problem, popup.technique, popup.definition, popup.inThisCode, popup.files],
-  ]);
+  return JSON.stringify(entry);
 }
 
 function disposeTrailPopover(state: RenderState): void {
@@ -195,11 +185,8 @@ function openTrailPopover(
   rendered: RenderedTrail,
   state: RenderState,
 ): void {
-  if (state.popover?.anchor === rendered.button) {
-    disposeTrailPopover(state);
-    return;
-  }
-  if (state.popover) disposeTrailPopover(state);
+  const previous = state.popover;
+  if (previous && previous.anchor !== rendered.button) disposeTrailPopover(state);
   const handle = ctx.ui.openPopover(
     rendered.button,
     {
@@ -214,7 +201,11 @@ function openTrailPopover(
     },
     { signal },
   );
-  state.popover = { anchor: rendered.button, handle };
+  // A repeated call on the same anchor makes the host close the open popup and return an
+  // inert handle; that popup's onClose has already cleared state.popover.
+  if (state.popover !== null || previous?.anchor !== rendered.button) {
+    state.popover = { anchor: rendered.button, handle };
+  }
 }
 
 function createTrailItem(
@@ -280,7 +271,6 @@ function updateTrail(
     let rendered: RenderedTrail;
     if (at !== -1) {
       rendered = pool.splice(at, 1)[0]!;
-      rendered.entry = entry;
     } else {
       rendered = createTrailItem(doc, entry, key, ctx, signal, state);
     }

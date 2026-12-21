@@ -166,8 +166,8 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
     kind: "text",
     text: decision.scene || decision.problem,
   });
-  const finishedPopup = (decision: Decision): TrailPopup => ({
-    kind: "finished",
+  const detailsPopup = (decision: Decision): TrailPopup => ({
+    kind: "details",
     problem: decision.problem,
     technique: decision.decision.technique,
     definition: decision.decision.definition,
@@ -187,7 +187,7 @@ export function panelView(record: unknown, course: ReadyCourse, repoName: string
         title: decision.title,
         state: id === currentId ? "current" : progress.explained.has(id) ? "explained" : "finished",
         // A finished Problem that is run again stays highlighted as current but keeps its details.
-        popup: finishedPopup(decision),
+        popup: detailsPopup(decision),
       });
     }
   }

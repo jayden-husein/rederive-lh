@@ -114,7 +114,7 @@ export type TrailState = "root" | "current" | "finished" | "explained" | "skippe
  */
 export type TrailPopup =
   | {
-      kind: "finished";
+      kind: "details";
       problem: string;
       technique: string;
       definition: string;

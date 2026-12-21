@@ -14,8 +14,8 @@ const NO_REPO = "No repo is open in this chat.";
 const SETTINGS = { defaultMode: "auto", defaultRepo: "" };
 
 const textPopup = (text: string) => ({ kind: "text" as const, text });
-const finishedPopup = (problem: string, technique: string, definition: string, inThisCode: string, files: string[]) => ({
-  kind: "finished" as const,
+const detailsPopup = (problem: string, technique: string, definition: string, inThisCode: string, files: string[]) => ({
+  kind: "details" as const,
   problem,
   technique,
   definition,
@@ -212,6 +212,19 @@ function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {})
   const fireResync = () => {
     for (const listener of [...resyncListeners]) listener();
   };
+  /** Simulate the host closing an open popup: Escape, outside click or repeated call on its anchor. */
+  const hostClosePopover = (entry: OpenedPopover) => {
+    if (!entry.active) return;
+    entry.active = false;
+    if (activePopovers.get(entry.anchor) === entry) activePopovers.delete(entry.anchor);
+    if (typeof entry.props.onClose === "function") entry.props.onClose();
+  };
+  /** Simulate the host expiring a popup silently because its anchor was hidden; onClose is not called. */
+  const hostExpirePopover = (entry: OpenedPopover) => {
+    if (!entry.active) return;
+    entry.active = false;
+    if (activePopovers.get(entry.anchor) === entry) activePopovers.delete(entry.anchor);
+  };
   return {
     panel,
     opened,
@@ -228,6 +241,8 @@ function activateFrontend(options: { settings?: Partial<typeof SETTINGS> } = {})
     fireAppEvent,
     fireNotification,
     fireResync,
+    hostClosePopover,
+    hostExpirePopover,
     appListeners,
     notificationListeners,
     resyncListeners,
@@ -289,8 +304,8 @@ test("the panel shows the problem title, text and constraints as plain text", as
     attempts: [],
     trail: [
       { title: "<b>Root</b>", state: "root", popup: textPopup("root text") },
-      { title: "<b>Explained</b>", state: "explained", popup: finishedPopup("problem text", "tech", "def", "code", ["a.c"]) },
-      { title: "<i>Derived</i>", state: "finished", popup: finishedPopup("problem text", "tech", "def", "code", ["a.c"]) },
+      { title: "<b>Explained</b>", state: "explained", popup: detailsPopup("problem text", "tech", "def", "code", ["a.c"]) },
+      { title: "<i>Derived</i>", state: "finished", popup: detailsPopup("problem text", "tech", "def", "code", ["a.c"]) },
       { title: "<img src=x> Skipped", state: "skipped", popup: textPopup("skipped scene") },
     ],
   });
@@ -608,8 +623,8 @@ test("the Trail renders in order, joins boxes with arrows and gives every state 
   const { container } = app.mount("c1");
   const trail = [
     { title: "Root problem", state: "root", popup: textPopup("The root problem text") },
-    { title: "First done", state: "finished", popup: finishedPopup("P", "T", "D", "C", ["a.c"]) },
-    { title: "Second done", state: "explained", popup: finishedPopup("P", "T", "D", "C", ["a.c"]) },
+    { title: "First done", state: "finished", popup: detailsPopup("P", "T", "D", "C", ["a.c"]) },
+    { title: "Second done", state: "explained", popup: detailsPopup("P", "T", "D", "C", ["a.c"]) },
     { title: "First skipped", state: "skipped", popup: textPopup("Skipped scene") },
     { title: "Now", state: "current", popup: textPopup("Current scene") },
   ];
@@ -664,7 +679,7 @@ test("clicking a Trail box opens the host popover with no close button and each 
     {
       title: "Finished",
       state: "finished",
-      popup: finishedPopup(
+      popup: detailsPopup(
         "<b>Finished problem</b>",
         "<i>middleware chain</i>",
         "one line definition",
@@ -675,7 +690,7 @@ test("clicking a Trail box opens the host popover with no close button and each 
     {
       title: "Explained",
       state: "explained",
-      popup: finishedPopup("Explained problem", "queue", "waits in line", "uses a queue", ["q.c"]),
+      popup: detailsPopup("Explained problem", "queue", "waits in line", "uses a queue", ["q.c"]),
     },
     { title: "Skipped", state: "skipped", popup: textPopup("<i>Skipped scene</i>") },
     { title: "Current", state: "current", popup: textPopup("<b>Current scene</b>") },
@@ -714,16 +729,18 @@ test("clicking a Trail box opens the host popover with no close button and each 
   assert.equal(app.popovers.at(-1)!.active, true);
 });
 
+const ONE_ROOT_VIEW = {
+  repoName: "tiny",
+  problem: null,
+  constraints: [],
+  attempts: [],
+  trail: [{ title: "Root", state: "root", popup: textPopup("root text") }],
+};
+
 test("clicking the same Trail box closes it, and clicking a box never scrolls or focuses the panel itself", async () => {
   const app = activateFrontend();
   const { container } = app.mount("c1");
-  app.panelCalls[0]!.resolve({
-    repoName: "tiny",
-    problem: null,
-    constraints: [],
-    attempts: [],
-    trail: [{ title: "Root", state: "root", popup: textPopup("root text") }],
-  });
+  app.panelCalls[0]!.resolve(ONE_ROOT_VIEW);
   await settle();
   const box = trailButtonsOf(container)[0]!;
   container.scrollTop = 120;
@@ -736,8 +753,71 @@ test("clicking the same Trail box closes it, and clicking a box never scrolls or
   box.fire("click");
   assert.equal(app.popovers.length, 1, "clicking the same box does not open a second popover");
   assert.equal(app.popovers[0]!.active, false);
-  assert.equal(app.popovers[0]!.disposed, 1);
   assert.equal(container.scrollTop, 120);
+});
+
+test("after the host closes the popup (Escape or outside click), the same box opens it again", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve(ONE_ROOT_VIEW);
+  await settle();
+  const box = trailButtonsOf(container)[0]!;
+  box.fire("click");
+  assert.equal(app.popovers.length, 1);
+  const first = app.popovers[0]!;
+  app.hostClosePopover(first);
+  assert.equal(first.active, false);
+
+  box.fire("click");
+  assert.equal(app.popovers.length, 2, "the same box opens a fresh popover after onClose");
+  const second = app.popovers[1]!;
+  assert.equal(second.anchor, box);
+  assert.equal(second.active, true);
+});
+
+test("after the host expires a popup silently, the first click on the same box opens a new popup", async () => {
+  const app = activateFrontend();
+  const { container } = app.mount("c1");
+  app.panelCalls[0]!.resolve(ONE_ROOT_VIEW);
+  await settle();
+  const box = trailButtonsOf(container)[0]!;
+  box.fire("click");
+  assert.equal(app.popovers.length, 1);
+  const first = app.popovers[0]!;
+  app.hostExpirePopover(first);
+  assert.equal(first.active, false);
+
+  box.fire("click");
+  assert.equal(app.popovers.length, 2, "the first click after a silent close opens a popup");
+  const second = app.popovers[1]!;
+  assert.equal(second.anchor, box);
+  assert.equal(second.active, true);
+});
+
+test("an open popup is disposed on unmount and when the repo goes away", async () => {
+  const unmountApp = activateFrontend();
+  const mounted = unmountApp.mount("c1");
+  unmountApp.panelCalls[0]!.resolve(ONE_ROOT_VIEW);
+  await settle();
+  trailButtonsOf(mounted.container)[0]!.fire("click");
+  assert.equal(unmountApp.popovers.length, 1);
+  const unmountPopover = unmountApp.popovers[0]!;
+  mounted.cleanup?.();
+  assert.equal(unmountPopover.disposed, 1);
+  assert.equal(unmountPopover.active, false);
+
+  const repoApp = activateFrontend();
+  const { container } = repoApp.mount("c1");
+  repoApp.panelCalls[0]!.resolve(ONE_ROOT_VIEW);
+  await settle();
+  trailButtonsOf(container)[0]!.fire("click");
+  assert.equal(repoApp.popovers.length, 1);
+  const repoPopover = repoApp.popovers[0]!;
+  repoApp.fireAppEvent({ type: "record-changed", chatId: "c1" });
+  repoApp.panelCalls[1]!.resolve({ repoName: null, problem: null, constraints: [], attempts: [], trail: [] });
+  await settle();
+  assert.equal(repoPopover.disposed, 1);
+  assert.equal(repoPopover.active, false);
 });
 
 test("an open popup survives a panel refresh when its entry hasn't changed; a changed entry replaces its box", async () => {
@@ -778,7 +858,7 @@ test("an open popup survives a panel refresh when its entry hasn't changed; a ch
     attempts: [],
     trail: [
       { ...root },
-      { title: "Current", state: "finished", popup: finishedPopup("Current problem", "tech", "def", "code", ["a.c"]) },
+      { title: "Current", state: "finished", popup: detailsPopup("Current problem", "tech", "def", "code", ["a.c"]) },
     ],
   });
   await settle();
@@ -1070,6 +1150,5 @@ test("panel styles use host theme tokens, one column and wrapping", () => {
   assert.match(block, /\.rederive-popup\s*\{[^}]*color:\s*var\(--foreground/);
   assert.match(block, /\.rederive-popup\s*\{[^}]*font-family:\s*var\(--font-prose/);
   assert.match(block, /\.rederive-popup\s+ul\s*\{[^}]*list-style:\s*disc/);
-  assert.match(block, /\.rederive-popup\s+\.rederive-popup-files[^{]*\{[^}]*min-width:\s*0/);
-  assert.match(block, /\.rederive-popup\s+\.rederive-popup-files[^{]*\{[^}]*overflow-wrap:\s*anywhere/);
+  assert.match(block, /\.rederive-popup\s+ul\s*\{[^}]*min-width:\s*0/);
 });

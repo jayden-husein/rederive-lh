@@ -26,8 +26,8 @@ const ROOT_TITLE = "Find pages by a word";
 const ROOT = { title: ROOT_TITLE, state: "root", popup: { kind: "text", text: "SECRET_ROOT_PROBLEM" } };
 
 const textPopup = (text: string) => ({ kind: "text" as const, text });
-const finishedPopup = (n: number, problem: string, files?: string[]) => ({
-  kind: "finished",
+const detailsPopup = (n: number, problem: string, files?: string[]) => ({
+  kind: "details" as const,
   problem,
   technique: `SECRET_D${n}_TECHNIQUE`,
   definition: `SECRET_D${n}_DEFINITION`,
@@ -39,7 +39,7 @@ const skippedBox = (title: string, scene: string) => ({ title, state: "skipped",
 const doneBox = (title: string, state: "finished" | "explained" | "current", n: number, problem: string, files?: string[]) => ({
   title,
   state,
-  popup: finishedPopup(n, problem, files),
+  popup: detailsPopup(n, problem, files),
 });
 
 /** A finished map where every hidden field of every problem has its own unique text. */
