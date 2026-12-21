@@ -55,6 +55,21 @@ test("words in a problem's Scene and opening question are allowed", () => {
   assert.deepEqual(findLeaks({ messages: [say("Use an inverted index.")] }, withScene), []);
 });
 
+test("words in a problem's background ideas are allowed, because the learner may see them", () => {
+  const withIdeas: DecisionMapResult = {
+    rootProblem: "Keep pages up to date.",
+    decisions: [
+      {
+        ...decision("D1", "Sidecar proxy", "server/cache.ts", "Keep pages fresh."),
+        backgroundIdeas: [{ name: "Sidecar", explanation: "A helper that runs beside another process." }],
+      },
+    ],
+  };
+  const terms = leakTerms(withIdeas);
+  assert.equal(terms.has("sidecar"), false);
+  assert.equal(terms.has("proxy"), true);
+});
+
 test("two technique words of one decision are a leak; one word or a folder is a hint", () => {
   const chat: Chat = {
     messages: [

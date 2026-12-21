@@ -41,7 +41,7 @@ test("map.md follows rederive's layout", () => {
     md,
     /## D1\. Problem 1\n- Problem: .*\n- Scene: Scene 1: someone opens the page and waits\.\n- Question: Question 1: what should happen first\?\n- Given: .*\n- Constraints, in order:\n {2}1\. Constraint 1 -> breaks: the naive design\n- Decision: technique 1: /,
   );
-  assert.match(md, /- Evidence: code only\n$/);
+  assert.match(md, /- Good to know:\n {2}- Idea 1: One line for idea 1\.\n- Files: index\.c\n/);
 });
 
 test("the worker must give a Scene and opening question, but maps built before them still load", () => {
@@ -55,6 +55,7 @@ test("the worker must give a Scene and opening question, but maps built before t
   for (const d of old.decisions) {
     delete d.scene;
     delete d.question;
+    delete d.backgroundIdeas;
   }
   assert.doesNotThrow(() => validateMapResult(old));
   // An old map's readable copy simply leaves the new fields out.
@@ -63,12 +64,31 @@ test("the worker must give a Scene and opening question, but maps built before t
     ...(old as unknown as ReturnType<typeof sampleMapResult>),
   };
   const md = renderMapMarkdown(map);
-  assert.doesNotMatch(md, /root title:|- Scene:|- Question:|undefined/);
+  assert.doesNotMatch(md, /root title:|- Scene:|- Question:|- Good to know:|undefined/);
+});
+
+test("the worker must give zero to three background ideas, but old maps without them still load", () => {
+  const missing = sampleMapResult(5) as { decisions: Record<string, unknown>[] };
+  delete missing.decisions[0]!.backgroundIdeas;
+  assert.equal(Value.Check(DecisionMapResultSchema, missing), false);
+
+  const empty = sampleMapResult(5);
+  empty.decisions[0]!.backgroundIdeas = [];
+  assert.equal(Value.Check(DecisionMapResultSchema, empty), true);
+
+  const tooMany = sampleMapResult(5);
+  tooMany.decisions[0]!.backgroundIdeas = [1, 2, 3, 4].map((n) => ({ name: `Idea ${n}`, explanation: "One line." }));
+  assert.equal(Value.Check(DecisionMapResultSchema, tooMany), false);
+
+  const old = sampleMapResult(5) as { decisions: Record<string, unknown>[] };
+  for (const d of old.decisions) delete d.backgroundIdeas;
+  assert.doesNotThrow(() => validateMapResult(old));
 });
 
 test("validateMapResult never rejects a stored-style map for naming a technique", () => {
   const old = sampleMapResult(5);
   old.decisions[0]!.title = "Use Technique 1 here";
+  old.decisions[0]!.backgroundIdeas = [{ name: "Technique 1 idea", explanation: "Use technique 1." }];
   old.decisions[1]!.scene = "A reader hits a technique 2 on the page.";
   old.decisions[2]!.question = "Would TECHNIQUE 3 help here?";
   assert.doesNotThrow(() => validateMapResult(old));
