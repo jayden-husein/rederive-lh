@@ -377,39 +377,109 @@ test("an unanswered open card puts focus in its own answer field, or falls back 
   disabledPanel.cleanup?.();
 });
 
-test("the jump is re-checked for about twenty frames; a host scroll that moves the card away on frame 15 is corrected", async () => {
+test("with I'm lost selected on the pick card, focus goes to it", async () => {
   const app = activateApp();
   const doc = new FakeDocument();
-  const id = freshId("recheck");
+  const id = freshId("lost-pick");
+  const pick = mountEditor(app, doc, "pick", id);
+  const lost = pick.container.findAll("input").find((input) => input.type === "checkbox");
+  assert.ok(lost, "the pick card has the I'm lost choice");
+  lost.checked = true;
+  lost.fire("change");
+  const panel = openPanel(app, doc);
+  await panel.resolve(panelView([
+    { title: "Current", state: "current", popup: textPopup("scene"), cardIds: [id] },
+  ]));
+  trailBoxes(panel.container)[0]!.fire("click");
+  goButton(app.popovers.at(-1)!)!.fire("click");
+  assert.deepEqual(pick.root.scrollCalls, [{ block: "center", behavior: "instant" }]);
+  assert.equal(doc.activeElement, lost, "focus goes to the selected I'm lost choice");
+  assert.deepEqual(lost.focusOptions, { preventScroll: true });
+  pick.handle.dispose();
+  panel.cleanup?.();
+});
+
+test("the first jump dispatches a wheel event on the card root before it, and the wheel does not stop the re-check", async () => {
+  const app = activateApp();
+  const doc = new FakeDocument();
+  const id = freshId("wheel-first");
   const card = mountAnswered(app, doc, "design", id);
   card.root.rect = { ...insideRect };
   const panel = openPanel(app, doc);
   await panel.resolve(panelView([
     { title: "Current", state: "current", popup: textPopup("scene"), cardIds: [id] },
   ]));
+  const order: string[] = [];
+  const dispatch = card.root.dispatchEvent.bind(card.root);
+  card.root.dispatchEvent = (event) => {
+    order.push("wheel");
+    return dispatch(event);
+  };
+  const scroll = card.root.scrollIntoView.bind(card.root);
+  card.root.scrollIntoView = (options) => {
+    order.push("scroll");
+    scroll(options);
+  };
   trailBoxes(panel.container)[0]!.fire("click");
   const button = goButton(app.popovers.at(-1)!)!;
-  doc.press("Enter", button); // the key press that opens the button must not cancel its jump
+  const goOrderStart = order.length;
   button.fire("click");
-  assert.equal(card.root.scrollCalls.length, 1);
+  assert.deepEqual(order.slice(goOrderStart, goOrderStart + 2), ["wheel", "scroll"]);
+  assert.equal(card.root.dispatchedEvents.length, 1, "one wheel event is dispatched");
+  const event = card.root.dispatchedEvents[0] as { type: string; deltaY: number; bubbles: boolean };
+  assert.equal(event.type, "wheel");
+  assert.equal(event.deltaY, -1);
+  assert.equal(event.bubbles, true);
 
-  for (let frame = 1; frame < 15; frame++) doc.nextAnimationFrame();
-  assert.equal(card.root.scrollCalls.length, 1, "still inside through frame 14");
   card.root.rect = { ...outsideRect };
-  doc.fireWindow("scroll"); // the host's follow-the-end scroll must not stop the re-check
-  doc.nextAnimationFrame(); // frame 15
-  assert.equal(card.root.scrollCalls.length, 2, "a host scroll moving the card away is corrected");
-  assert.deepEqual(card.root.scrollCalls.at(-1), { block: "center", behavior: "instant" });
-
-  card.root.rect = { ...insideRect };
-  for (let frame = 0; frame < 20; frame++) doc.nextAnimationFrame();
-  assert.equal(card.root.scrollCalls.length, 2, "inside the window it stays put and stops after the re-check frames");
-  card.root.rect = { ...outsideRect };
-  doc.nextAnimationFrame();
-  assert.equal(card.root.scrollCalls.length, 2, "no checks run after the frame limit");
-
+  doc.nextAnimationFrame(0);
+  assert.equal(card.root.scrollCalls.length, 2, "the dispatched wheel event does not stop the re-check");
+  panel.controller.abort();
   card.cleanup();
   panel.cleanup?.();
+});
+
+test("the jump is re-checked for 350 ms; a drift at 300 ms is corrected, one at 400 ms is not, and the listeners are gone after it ends", async () => {
+  for (const scenario of [
+    { driftAt: 300, corrected: true },
+    { driftAt: 400, corrected: false },
+  ]) {
+    const app = activateApp();
+    const doc = new FakeDocument();
+    const id = freshId(`time-${scenario.driftAt}`);
+    const card = mountAnswered(app, doc, "design", id);
+    card.root.rect = { ...insideRect };
+    const panel = openPanel(app, doc);
+    await panel.resolve(panelView([
+      { title: "Current", state: "current", popup: textPopup("scene"), cardIds: [id] },
+    ]));
+    trailBoxes(panel.container)[0]!.fire("click");
+    const button = goButton(app.popovers.at(-1)!)!;
+    doc.press("Enter", button); // the key press that opens the button must not cancel its jump
+    button.fire("click");
+    assert.equal(card.root.scrollCalls.length, 1);
+    for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) {
+      assert.equal(doc.windowListenerCount(type), 1, `${type} listener is live during the re-check`);
+    }
+
+    doc.nextAnimationFrame(0);
+    card.root.rect = { ...outsideRect };
+    doc.fireWindow("scroll"); // the host's follow-the-end scroll must not stop the re-check
+    doc.nextAnimationFrame(scenario.driftAt);
+    const expected = scenario.corrected ? 2 : 1;
+    assert.equal(
+      card.root.scrollCalls.length,
+      expected,
+      scenario.corrected ? "a drift at 300 ms is corrected" : "a drift at 400 ms is not corrected",
+    );
+    if (scenario.corrected) doc.nextAnimationFrame(400);
+    for (const type of ["wheel", "touchmove", "pointerdown", "keydown"]) {
+      assert.equal(doc.windowListenerCount(type), 0, `${type} listener is gone after the re-check ends`);
+    }
+
+    card.cleanup();
+    panel.cleanup?.();
+  }
 });
 
 test("the popup closes before the jump, and the jump comes before focus", async () => {

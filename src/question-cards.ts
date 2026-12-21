@@ -7,7 +7,7 @@ interface TrackedCard {
 }
 
 const cards = new Map<string, TrackedCard>();
-const RECHECK_FRAMES = 20;
+const RECHECK_MS = 350;
 
 export function trackCard(
   questionId: string,
@@ -54,6 +54,10 @@ function isOutsideWindow(root: HTMLElement): boolean {
 
 export function goToCard(entry: TrackedCard, signal: AbortSignal): void {
   if (signal.aborted) return;
+  // The host leaves follow-the-end mode only when it sees the learner scroll up, and a
+  // scripted jump often does not count. If a later LearnHarness ignores this wheel event,
+  // the jump still happens but may drift.
+  entry.root.dispatchEvent(new WheelEvent("wheel", { deltaY: -1, bubbles: true }));
   const jump = () => {
     // Never smooth: the host cancels smooth scrolls, and instant also covers reduced motion.
     entry.root.scrollIntoView({ block: "center", behavior: "instant" });
@@ -63,7 +67,7 @@ export function goToCard(entry: TrackedCard, signal: AbortSignal): void {
   const view = entry.root.ownerDocument.defaultView;
   if (!view) return;
 
-  let frames = 0;
+  let startedAt: number | null = null;
   let rafId: number | null = null;
   const stop = () => {
     if (rafId !== null) view.cancelAnimationFrame(rafId);
@@ -74,13 +78,13 @@ export function goToCard(entry: TrackedCard, signal: AbortSignal): void {
     view.removeEventListener("keydown", stop, true);
     signal.removeEventListener("abort", stop);
   };
-  const tick = () => {
+  const tick = (now: number) => {
     rafId = null;
-    if (frames >= RECHECK_FRAMES || signal.aborted || !isLive(entry)) {
+    startedAt ??= now;
+    if (now - startedAt > RECHECK_MS || signal.aborted || !isLive(entry)) {
       stop();
       return;
     }
-    frames++;
     if (isOutsideWindow(entry.root)) jump();
     rafId = view.requestAnimationFrame(tick);
   };

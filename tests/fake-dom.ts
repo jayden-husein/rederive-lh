@@ -21,6 +21,7 @@ export class FakeElement {
   isConnected = true;
   focusOptions: { preventScroll?: boolean } | null = null;
   scrollCalls: { block?: string; behavior?: string }[] = [];
+  dispatchedEvents: unknown[] = [];
   rect = { top: 0, bottom: 100, left: 0, right: 100 };
   private attributes = new Map<string, string>();
   private listeners = new Map<string, Listener[]>();
@@ -80,6 +81,10 @@ export class FakeElement {
   }
   scrollIntoView(options: { block?: string; behavior?: string } = {}): void {
     this.scrollCalls.push({ ...options });
+  }
+  dispatchEvent(event: unknown): boolean {
+    this.dispatchedEvents.push(event);
+    return true;
   }
   getBoundingClientRect(): { top: number; bottom: number; left: number; right: number } {
     return this.rect;
@@ -165,7 +170,25 @@ export class FakeDocument {
     this.frames.clear();
     for (const callback of callbacks) callback(time);
   }
+  /** Number of live window listeners for `type`. */
+  windowListenerCount(type: string): number {
+    if (type === "keydown") return this.keydown.length;
+    return this.windowListeners.get(type)?.length ?? 0;
+  }
 }
 
-// design-view.ts checks `event.target instanceof Node`.
+export class FakeWheelEvent {
+  readonly type: string;
+  readonly deltaY: number;
+  readonly bubbles: boolean;
+
+  constructor(type: string, init: { deltaY?: number; bubbles?: boolean } = {}) {
+    this.type = type;
+    this.deltaY = init.deltaY ?? 0;
+    this.bubbles = init.bubbles ?? false;
+  }
+}
+
+// design-view.ts checks `event.target instanceof Node`; question-cards.ts dispatches a WheelEvent.
 (globalThis as { Node?: unknown }).Node = FakeElement;
+(globalThis as { WheelEvent?: unknown }).WheelEvent ??= FakeWheelEvent;
