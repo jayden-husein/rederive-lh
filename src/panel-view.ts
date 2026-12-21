@@ -8,6 +8,7 @@ import type {
   PluginWidgetHandle,
 } from "learnharness-plugin-api";
 import { TONE_COLORS } from "./design-view.ts";
+import { goToCard, oldestCardOnPage } from "./question-cards.ts";
 import {
   errorMessage,
   NO_REPO_MESSAGE,
@@ -133,11 +134,21 @@ function popupText(doc: Document, value: string): HTMLElement {
 }
 
 // The host renders popover content in a portal outside the panel, so its styles are not nested here.
-function popupContent(doc: Document, popup: TrailPopup): HTMLElement {
+function popupContent(doc: Document, popup: TrailPopup, onGo: (() => void) | null): HTMLElement {
   const root = doc.createElement("div");
   root.className = "rederive-popup";
+  const addGo = () => {
+    if (!onGo) return;
+    const button = doc.createElement("button");
+    button.type = "button";
+    button.className = "rederive-popup-go";
+    button.textContent = "Go to question";
+    button.addEventListener("click", onGo);
+    root.append(button);
+  };
   if (popup.kind === "text") {
     root.append(popupText(doc, popup.text));
+    addGo();
     return root;
   }
   const techniqueText = doc.createElement("p");
@@ -162,11 +173,13 @@ function popupContent(doc: Document, popup: TrailPopup): HTMLElement {
     }
     root.append(popupField(doc, "Files", list));
   }
+  addGo();
   return root;
 }
 
 function trailKey(entry: TrailEntry): string {
-  return JSON.stringify(entry);
+  // Card IDs are left out so a new card for the same Problem keeps its box and open popup.
+  return JSON.stringify({ title: entry.title, state: entry.state, popup: entry.popup });
 }
 
 function disposeTrailPopover(state: RenderState): void {
@@ -195,7 +208,15 @@ function openTrailPopover(
     {
       title: rendered.entry.title,
       content: (container) => {
-        container.replaceChildren(popupContent(container.ownerDocument, rendered.entry.popup));
+        const doc = container.ownerDocument;
+        const go = oldestCardOnPage(rendered.entry.cardIds) === null
+          ? null
+          : () => {
+              disposeTrailPopover(state);
+              const target = oldestCardOnPage(rendered.entry.cardIds);
+              if (target) goToCard(target, signal);
+            };
+        container.replaceChildren(popupContent(doc, rendered.entry.popup, go));
         return () => container.replaceChildren();
       },
       onClose: () => {
@@ -274,6 +295,7 @@ function updateTrail(
     let rendered: RenderedTrail;
     if (at !== -1) {
       rendered = pool.splice(at, 1)[0]!;
+      rendered.entry = entry;
     } else {
       rendered = createTrailItem(doc, entry, key, ctx, signal, state);
     }

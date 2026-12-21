@@ -129,6 +129,8 @@ export interface TrailEntry {
   title: string;
   state: TrailState;
   popup: TrailPopup;
+  /** Host question IDs of this Problem's cards in this chat, oldest first; empty for the root. */
+  cardIds: string[];
 }
 
 /** What the side panel shows of the current problem; only learner-visible text. */
